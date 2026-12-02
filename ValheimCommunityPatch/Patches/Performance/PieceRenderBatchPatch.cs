@@ -68,12 +68,14 @@ namespace ValheimCommunityPatch.Patches.Performance {
                && FragmentsHook.Matched);
 
         // A skipped or rewritten UpdateBlock would leave the shared block this fix reads stale, and the
-        // debris copy would not run another mod's hooks on CreateFragments.
+        // debris copy would not run another mod's hooks on CreateFragments. PieceBatcher's CreateFragments
+        // prefix acts only on pieces it merged itself; BuildingMergeCompat covers it while it merges.
         private static readonly TakeoverCheck[] Takeovers = {
             new TakeoverCheck(typeof(PieceRenderBatchPatch), UpdateBlockMethod, HookKinds.BoolPrefixes | HookKinds.Transpilers,
                 owners => $"MaterialMan's property blocks are changed by {owners}, so '{FixName}' stands down."),
             new TakeoverCheck(typeof(PieceRenderBatchPatch), CreateFragmentsMethod, HookKinds.Any,
-                owners => $"Destruction debris is changed by {owners}, so '{FixName}' stands down."),
+                owners => $"Destruction debris is changed by {owners}, so '{FixName}' stands down.",
+                new[] { BuildingMergeCompat.PieceBatcherGuid }),
         };
 
         private static bool _decided;

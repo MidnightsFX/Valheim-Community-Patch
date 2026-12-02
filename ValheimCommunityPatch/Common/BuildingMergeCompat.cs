@@ -17,6 +17,8 @@ namespace ValheimCommunityPatch {
     /// of them may own a piece's renderers.
     /// </remarks>
     internal static class BuildingMergeCompat {
+        internal const string PieceBatcherGuid = "qua8ion.valheim.piecebatcher";
+
         /// <summary>The first such mod that is installed with its piece drawing on, or null.</summary>
         internal static string Other() {
             Dictionary<string, PluginInfo> plugins = Chainloader.PluginInfos;
@@ -33,6 +35,8 @@ namespace ValheimCommunityPatch {
                 } else if (id == "ru.ivest.farlands") {
                     // FarLands draws no buildings while its General.Enabled is off, whatever Buildings.Enabled says.
                     if (Setting(p.Value, "General", "Enabled", true) && Setting(p.Value, "Buildings", "Enabled", true)) { return "FarLands (distant buildings)"; }
+                } else if (id == PieceBatcherGuid) {
+                    if (Setting(p.Value, "General", "Enabled", true)) { return "PieceBatcher"; }
                 }
             }
             return null;

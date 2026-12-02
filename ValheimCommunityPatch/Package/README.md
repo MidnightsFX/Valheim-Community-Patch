@@ -201,6 +201,9 @@ fix under [Credit and sources](#credit-and-sources).
   such as a huge breeding pen: past `Creature Update Budget` (4 ms per physics step), idle creatures
   take turns updating, while anything walking, fighting, hurt or near a player updates in full. Pens
   hold as before; it has its own toggle because it changes how a crowd moves.
+- **Fix Repeated Physics Syncs** *(client)* — hands the physics engine every creature, fish or item
+  another player owns once per physics step after they have all moved, instead of once per moved object,
+  with the same result.
 - **Fix Paint-Only Terrain Rebuilds** *(both)* — when something that only paints the ground loads or
   unloads, like Black Forest rocks and copper deposits, refreshes just the paint instead of also
   rebuilding the ground's shape and collision, unless its heights changed too.
@@ -248,6 +251,17 @@ fix under [Credit and sources](#credit-and-sources).
   Locations no longer freezes the game for about a third of a second when it loads in play. It moves that
   cost onto every world load, so each player turns it on under Client config, Build Jotunn Cache While
   Loading; the log line `Built Jotunn's GameObject cache while loading` gives the cost.
+- **Fix World Load Allocations** *(server)* — reads each saved object's values without building two
+  throwaway delegates per kind of value, tens of millions on a large world, so loading a world makes far
+  less garbage.
+- **Fix Field Override Cost** *(both)* — applies the field overrides that world-editing mods store on
+  objects from a plan built once per component type, instead of building key strings and reflecting over
+  every field each time such an object spawns. Stands down when another mod rewrites how overrides are read.
+- **Fix Repeated Ground Lookups** *(both)* — looks up the ground under a creature or player outside the
+  Ashlands and the Deep North only once it has moved a metre, instead of every physics step, since only
+  those two biomes use the answer. Inside them nothing changes.
+- **Fix Repeated Snow Updates** *(both)* — stops every snowy building piece re-sending its material values
+  to its renderers on each wear check when its snow has not changed.
 
 ### Terrain
 
@@ -398,6 +412,8 @@ is also what everything stands on, so it runs on every side too.
 - **Fix Double Click Sound** *(client)* — plays one click and vibration when an inventory tab or button
   such as Craft, Upgrade, Skills, Trophies or the PVP toggle is pressed, instead of the button's own
   click plus the identical gamepad panel-switch click.
+- **Fix Build Menu Tab Keys** *(client)* — Q and E switch the hammer menu's tabs again after the menu was
+  closed while its search bar had focus, instead of doing nothing until the search bar is clicked again.
 - **Fix Lighting After Teleport** *(client)* — keeps the lighting right after a portal, a dungeon door,
   logging in or respawning, instead of going flat and orange for a few seconds and sweeping back in.
 - **Fix Lightning Flash Lighting** *(client)* — stops a lightning flash from staying in the lighting for
@@ -450,6 +466,22 @@ is also what everything stands on, so it runs on every side too.
 - **Fix Old Armor Stand Slots** *(both)* — gives back the shield, cape and utility item on armor stands
   from worlds made before the Deep North update, which the world upgrade left unreadable and lost with
   the stand; each stand is repaired as it loads.
+- **Fix Armor Stand Poses** *(client)* — makes the pose chosen on an armor stand stay after a relog and
+  show for other players, instead of changing only on your own screen and logging an error.
+- **Fix Failed Zone Generation** *(server)* — when an error, usually another mod's, stops a new area
+  generating, removes what it had already placed so the next try generates it once, instead of adding
+  another copy of every tree, rock and building to the world ten times a second. The first error is logged
+  in full, and an area that fails three times in a row is retried once a minute.
+- **Fix Slow Sleep Skip** *(server)* — makes the skip to morning after sleeping take its usual 12 seconds
+  on a server or host running below 50 frames a second, where it took about 20 seconds at 30.
+- **Fix Unlock Message Error On Death** *(client)* — stops an error repeating every frame while you
+  respawn when new recipes or items were still being announced, and shows their summary once you are back.
+- **Fix Kall Aspect Phase** *(both)* — stops Kall's summoned Aspects hurting each other, and makes each
+  Aspect killed take an equal share of his health, so his last phase starts once all seven are dead. In
+  vanilla a world level above 0, or star levels from another mod, left him immune with health to spare
+  and nothing left to summon. A summoning phase with no Aspect around for a minute, such as a fight
+  already stuck in a world, also ends. The game that controls an Aspect needs the mod for its immunity,
+  and the game that controls Kall for the phase.
 
 The log fixes, Fix Biome Sector Lookup's warning, Fix Equipment Texture Errors and Fix Cloth Wind
 Shelter Errors redirect rather than delete: turn on `EnableDebugMode` and the messages come back.
@@ -498,6 +530,8 @@ The mods involved:
   — ontrigger (MIT). Independent corroboration of one of the performance entries below.
 - **[MyPitsDontLeak](https://github.com/AzumattDev/MyPitsDontLeak)** — Azumatt (MIT).
 - **Zen.ModLib** — ZenDragon. Used as a reference; no code was used.
+- **[FiresFixes](https://valheim.hexium.gg/mods/incompletionists/FiresFixes)** — incompletionists (MIT).
+  Six of its fixes are rewritten here.
 - **Iron Gate Studio** — Valheim itself. The decompiled game source is the reference used to locate
   defects; no game code is redistributed.
 
@@ -559,6 +593,7 @@ The mods involved:
 | Fix Active Area Check Allocation | MidnightsFX | — |
 | Fix Idle Creature Sync | MidnightsFX | — |
 | Fix Creature Crowd Slowdown | MidnightsFX | — |
+| Fix Repeated Physics Syncs | MidnightsFX | — |
 | Fix Paint-Only Terrain Rebuilds | MidnightsFX | — |
 | Fix Snow Paint Saves | MidnightsFX | — |
 | Fix Hourly Server Freeze | MidnightsFX | — |
@@ -573,6 +608,10 @@ The mods involved:
 | Fix Grass Build Stall | MidnightsFX | — |
 | Fix Building Renderer Overhead | MidnightsFX | — |
 | Fix Jotunn Cache Stutter | MidnightsFX | — |
+| Fix World Load Allocations | FiresFixes | The defect and the approach of reading without delegates |
+| Fix Field Override Cost | MidnightsFX | — |
+| Fix Repeated Ground Lookups | FiresFixes | The defect and the approach; here the last lookup's biome also keeps every-step lookups, and only movement starts a new one |
+| Fix Repeated Snow Updates | FiresFixes | The defect and the approach; here the unchanged level is read from the piece's material values |
 
 ### Terrain
 
@@ -631,6 +670,7 @@ The mods involved:
 | Fix Damage Reaction Order | searica | Contributed the fix ([#22](https://github.com/MidnightsFX/Valheim-Community-Patch/pull/22)) |
 | Fix Status Effect Regen Application Order | searica | Contributed the fix ([#25](https://github.com/MidnightsFX/Valheim-Community-Patch/pull/25)) |
 | Fix Double Click Sound | Krosshair (wire) | The report, the cause and the first version of the fix ([ValheimWirePatches](https://github.com/Krosshair/WireMods/tree/main/ValheimWirePatches)) |
+| Fix Build Menu Tab Keys | RedSeiko | The report and the cause |
 | Fix Lighting After Teleport | Krosshair (wire) | The report, the cause and the first version of the fix ([ValheimWirePatches](https://github.com/Krosshair/WireMods/tree/main/ValheimWirePatches)) |
 | Fix Lightning Flash Lighting | Krosshair (wire) | The report, the cause and the first version of the fix ([ValheimWirePatches](https://github.com/Krosshair/WireMods/tree/main/ValheimWirePatches)) |
 | Fix Shield Skill Credit | MidnightsFX | — |
@@ -647,6 +687,11 @@ The mods involved:
 | Fix Treasure Chest Discovery | MidnightsFX | — |
 | Fix Armor Stand Cape Crash | MidnightsFX | — |
 | Fix Old Armor Stand Slots | MidnightsFX | — |
+| Fix Armor Stand Poses | MidnightsFX | — |
+| Fix Failed Zone Generation | FiresFixes | The defect and the approach: note what the spawn creates and remove it when it throws |
+| Fix Slow Sleep Skip | FiresFixes | The defect and the approach; physics time here instead of real time, so a paused game does not skip |
+| Fix Unlock Message Error On Death | FiresFixes | The defect and the approach of holding the summary until respawn |
+| Fix Kall Aspect Phase | MidnightsFX | — |
 
 ### Server memory
 
@@ -891,11 +936,13 @@ by side.
   `MidnightsFX.ValheimCommunityPatch` to `Compatibility.CooperativeMods` in its config.
 
 Known overlap: **Valheim Enhanced Edition** (with merged buildings on), **PUP FPS**, **Valheim
-Performance Overhaul**, **Valheim Build Optimization** (with renderer batching on) and **FarLands**
-(with both `General.Enabled` and `Buildings.Enabled` on) all draw or hide building pieces their own way.
-While one of them is installed, Fix Building Renderer Overhead stays off even when switched on, and says
-so once in the log. FarLands 1.5.0 and later also turn the fix off through this mod's API when their
-distant buildings start, so switching them on in play is covered too.
+Performance Overhaul**, **Valheim Build Optimization** (with renderer batching on), **FarLands**
+(with both `General.Enabled` and `Buildings.Enabled` on) and **PieceBatcher** (with `General.Enabled`
+on) all draw or hide building pieces their own way. While one of them is installed, Fix Building
+Renderer Overhead stays off even when switched on, and says so once in the log. FarLands 1.5.0 and later
+also turn the fix off through this mod's API when their distant buildings start, so switching them on in
+play is covered too. PieceBatcher also batches physics syncs itself, so Fix Repeated Physics Syncs
+leaves that to it and says so once in the log.
 
 ## API for other mods
 

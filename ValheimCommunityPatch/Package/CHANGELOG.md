@@ -1,5 +1,20 @@
 # Changelog
 
+**0.49.0**
+```
+- Final boss: Fixed issues that could cause the fight to get permenantly stuck in vanilla.
+- Q and E switch hammer menu tabs again after the menu is closed while typing in its search bar.
+- Creatures, fish and items that another player owns cost less physics work to update
+- Armor stand poses now save and show for other players.
+- The skip to morning after sleeping no longer slows down on servers running at a low frame rate.
+- Fixes an error repeating while respawning when new recipes were still being announced.
+- Worlds load faster, less GC churn
+- Improves fire and snow check performance
+
+Compatibility:
+- The building renderer now recognizes PieceBatcher: it stays off while PieceBatcher merges buildings and works when that is switched off.
+```
+
 **0.48.0**
 ```
 - Updated for Valheim 1.0.30
