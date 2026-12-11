@@ -59,13 +59,13 @@ namespace ValheimCommunityPatch.Patches.Performance {
         // Priority.Last: see ValheimCommunityPatch.ApplyPatches.
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
-        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) =>
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
             PatchHelper.ReplaceCalls(
                 instructions,
                 AccessTools.Method(typeof(SoftReferenceUtility), nameof(SoftReferenceUtility.Instantiate),
                     new[] { typeof(SoftReference<GameObject>), typeof(Vector3), typeof(Quaternion), typeof(Transform) }),
                 AccessTools.DeclaredMethod(typeof(GhostDungeonStandInPatch), nameof(RoomModel)),
-                $"{FixName} (DungeonGenerator.PlaceRoom)", expected: 1);
+                $"{FixName} (DungeonGenerator.PlaceRoom)", expected: 1, patched: original);
 
         private static GameObject RoomModel(SoftReference<GameObject> prefab, Vector3 position, Quaternion rotation, Transform parent) {
             // A model that stays (or one the layout needs in full) is built by Fix Location Model

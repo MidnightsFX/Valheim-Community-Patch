@@ -207,7 +207,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("UpdateSupport")]
-        private static IEnumerable<CodeInstruction> UpdateSupportTranspiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> UpdateSupportTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             List<CodeInstruction> codes = PatchHelper.Copy(instructions);
 
             int replaced = 0;
@@ -225,11 +225,11 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
 
             if (replaced != ExpectedWalks || containsReplaced != 2) {
-                PatchHelper.WarnOnce(
-                    $"WearNTear.UpdateSupport: expected {ExpectedWalks} GetComponentInParent<WearNTear> and 2 " +
-                    $"Enumerable.Contains calls, found {replaced} and {containsReplaced}, so " +
-                    "this fix is inactive. Another mod has most likely already rewritten the " +
-                    "method - if so, nothing is wrong.");
+                PatchHelper.LogStandDown(
+                    "WearNTear.UpdateSupport",
+                    $"expected {ExpectedWalks} GetComponentInParent<WearNTear> and 2 Enumerable.Contains calls, " +
+                    $"found {replaced} and {containsReplaced}",
+                    original);
                 return instructions;
             }
 

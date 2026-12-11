@@ -91,7 +91,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(nameof(Container.Interact))]
-        private static IEnumerable<CodeInstruction> InteractTranspiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> InteractTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             if (DiscoverStatField == null || DiscoverStatMethod == null || SentNameMethod == null) {
                 PatchHelper.WarnOnce("Container.Interact: a member this fix needs could not be resolved, so it is inactive here.");
                 return instructions;
@@ -102,7 +102,8 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 new[] { new CodeMatch(OpCodes.Ldfld, DiscoverStatField) },
                 new[] { new CodeInstruction(OpCodes.Call, DiscoverStatMethod) },
                 "Container.Interact",
-                expected: 2);
+                expected: 2,
+                patched: original);
             if (ReferenceEquals(checkedStat, instructions) || !NamesDiffer()) { return checkedStat; }
 
             IEnumerable<CodeInstruction> renamed = PatchHelper.ReplaceAllMatches(
@@ -110,7 +111,8 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 new[] { new CodeMatch(OpCodes.Ldstr, SentName) },
                 new[] { new CodeInstruction(OpCodes.Call, SentNameMethod) },
                 "Container.Interact",
-                expected: 1);
+                expected: 1,
+                patched: original);
             return ReferenceEquals(renamed, checkedStat) ? instructions : renamed;
         }
 

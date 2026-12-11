@@ -93,7 +93,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
 
             if (saves != 1) {
-                PatchHelper.WarnOnce($"{Site}: expected 1 Save call, found {saves}, so {FixName} is inactive here.");
+                PatchHelper.LogStandDown(Site, $"expected 1 Save call, found {saves}", original, $"{FixName} is inactive here");
                 return source;
             }
 

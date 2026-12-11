@@ -64,7 +64,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(MethodType.Constructor)]
-        private static IEnumerable<CodeInstruction> ConstructorTranspiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> ConstructorTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             if (InstancesField == null || InitialCapacityMethod == null) {
                 PatchHelper.WarnOnce("InstanceRenderer constructor: a member this fix needs could not be resolved, so it is inactive here.");
                 return instructions;
@@ -85,10 +85,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
 
             if (replaced != 1) {
-                PatchHelper.WarnOnce(
-                    $"InstanceRenderer constructor: expected 1 instance array allocation, found {replaced}, so " +
-                    "this fix is inactive. Another mod has most likely already rewritten the constructor - if so, " +
-                    "nothing is wrong.");
+                PatchHelper.LogStandDown(
+                    "InstanceRenderer constructor", $"expected 1 instance array allocation, found {replaced}", original);
                 return instructions;
             }
 

@@ -162,6 +162,7 @@ namespace ValheimCommunityPatch {
             Patches.Correctness.SleepSkipFrameRatePatch.BindConfig,
             Patches.Correctness.UnlockMessageRespawnPatch.BindConfig,
             Patches.Correctness.KallAspectPhasePatch.BindConfig,
+            Patches.Correctness.FloatingRugPatch.BindConfig,
             Patches.Terrain.SeamlessNormalsPatch.BindConfig,
             Patches.Terrain.PaintSeamReconcilePatch.BindConfig,
             Patches.Terrain.HeightSeamReconcilePatch.BindConfig,

@@ -217,25 +217,25 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
             [HarmonyTranspiler]
             [HarmonyPriority(Priority.Last)]
-            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) {
+            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
                 const string site = "DefaultWatcher.DoFiles";
                 IEnumerable<CodeInstruction> codes = PatchHelper.ReplaceCalls(
                     instructions,
                     AccessTools.Method(typeof(Directory), nameof(Directory.Exists), new[] { typeof(string) }),
-                    Shim(nameof(DirectoryExists)), site);
+                    Shim(nameof(DirectoryExists)), site, patched: original);
                 codes = PatchHelper.ReplaceCalls(
                     codes,
                     AccessTools.Method(typeof(Directory), nameof(Directory.GetDirectories), new[] { typeof(string) }),
-                    Shim(nameof(GetDirectories)), site, 1);
+                    Shim(nameof(GetDirectories)), site, 1, original);
                 // A filter without wildcards: the one file is looked for in every folder recursed into.
                 codes = PatchHelper.ReplaceCalls(
                     codes,
                     AccessTools.Method(typeof(File), nameof(File.Exists), new[] { typeof(string) }),
-                    Shim(nameof(FileExists)), site, 1);
+                    Shim(nameof(FileExists)), site, 1, original);
                 return PatchHelper.ReplaceCalls(
                     codes,
                     AccessTools.Method(typeof(Directory), nameof(Directory.GetFileSystemEntries), new[] { typeof(string), typeof(string) }),
-                    Shim(nameof(GetFileSystemEntries)), site, 1);
+                    Shim(nameof(GetFileSystemEntries)), site, 1, original);
             }
         }
 
@@ -249,16 +249,16 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
             [HarmonyTranspiler]
             [HarmonyPriority(Priority.Last)]
-            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) {
+            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
                 const string site = "DefaultWatcher.IterateAndModifyFilesData";
                 IEnumerable<CodeInstruction> codes = PatchHelper.ReplaceCalls(
                     instructions,
                     AccessTools.Method(typeof(File), nameof(File.GetCreationTime), new[] { typeof(string) }),
-                    Shim(nameof(GetCreationTime)), site, 1);
+                    Shim(nameof(GetCreationTime)), site, 1, original);
                 return PatchHelper.ReplaceCalls(
                     codes,
                     AccessTools.Method(typeof(File), nameof(File.GetLastWriteTime), new[] { typeof(string) }),
-                    Shim(nameof(GetLastWriteTime)), site, 1);
+                    Shim(nameof(GetLastWriteTime)), site, 1, original);
             }
         }
 

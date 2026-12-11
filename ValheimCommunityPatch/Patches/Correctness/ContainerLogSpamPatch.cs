@@ -36,10 +36,10 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         }
 
         // Only the call is repointed: the message is still built, but the write and its stack trace are the bulk of the cost.
-        private static IEnumerable<CodeInstruction> RedirectLogCalls(IEnumerable<CodeInstruction> instructions, string method) {
+        private static IEnumerable<CodeInstruction> RedirectLogCalls(IEnumerable<CodeInstruction> instructions, string method, MethodBase original) {
             if (Enabled == null || !Enabled.Value) { return instructions; }
 
-            return PatchHelper.ReplaceCalls(instructions, ZLogMethod, SinkMethod, "Container." + method);
+            return PatchHelper.ReplaceCalls(instructions, ZLogMethod, SinkMethod, "Container." + method, patched: original);
         }
 
         // Priority.Last on all three: see ValheimCommunityPatch.ApplyPatches. With BetterZeeLog installed its
@@ -47,19 +47,19 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(typeof(Container), "RPC_RequestOpen")]
-        private static IEnumerable<CodeInstruction> RequestOpenTranspiler(IEnumerable<CodeInstruction> instructions) =>
-            RedirectLogCalls(instructions, "RPC_RequestOpen");
+        private static IEnumerable<CodeInstruction> RequestOpenTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
+            RedirectLogCalls(instructions, "RPC_RequestOpen", original);
 
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(typeof(Container), "RPC_RequestStack")]
-        private static IEnumerable<CodeInstruction> RequestStackTranspiler(IEnumerable<CodeInstruction> instructions) =>
-            RedirectLogCalls(instructions, "RPC_RequestStack");
+        private static IEnumerable<CodeInstruction> RequestStackTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
+            RedirectLogCalls(instructions, "RPC_RequestStack", original);
 
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(typeof(Container), "RPC_RequestTakeAll")]
-        private static IEnumerable<CodeInstruction> RequestTakeAllTranspiler(IEnumerable<CodeInstruction> instructions) =>
-            RedirectLogCalls(instructions, "RPC_RequestTakeAll");
+        private static IEnumerable<CodeInstruction> RequestTakeAllTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
+            RedirectLogCalls(instructions, "RPC_RequestTakeAll", original);
     }
 }

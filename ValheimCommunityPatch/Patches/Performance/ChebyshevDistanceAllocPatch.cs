@@ -21,7 +21,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         // other mods included, gets it. Priority.Last: see ValheimCommunityPatch.ApplyPatches.
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
-        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             List<CodeInstruction> codes = PatchHelper.Copy(instructions);
 
             // ldc.i4.3; newarr float32 / three of dup; ldc.i4.k; <value>; stelem.r4 / call Max(float[]).
@@ -30,13 +30,13 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 CodeInstruction code = codes[i];
 
                 if (code.opcode == OpCodes.Newarr && Equals(code.operand, typeof(float))) {
-                    if (i == 0 || !codes[i - 1].LoadsConstant(3)) { return Unexpected(instructions); }
+                    if (i == 0 || !codes[i - 1].LoadsConstant(3)) { return Unexpected(instructions, original); }
 
                     Nop(codes[i - 1]);
                     Nop(code);
                     arrays++;
                 } else if (code.opcode == OpCodes.Dup) {
-                    if (i + 1 >= codes.Count || !codes[i + 1].LoadsConstant(slots)) { return Unexpected(instructions); }
+                    if (i + 1 >= codes.Count || !codes[i + 1].LoadsConstant(slots)) { return Unexpected(instructions, original); }
 
                     Nop(code);
                     Nop(codes[i + 1]);
@@ -52,7 +52,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 }
             }
 
-            if (arrays != 1 || slots != 3 || stores != 3 || calls != 1) { return Unexpected(instructions); }
+            if (arrays != 1 || slots != 3 || stores != 3 || calls != 1) { return Unexpected(instructions, original); }
 
             return codes;
         }
@@ -72,11 +72,9 @@ namespace ValheimCommunityPatch.Patches.Performance {
             code.operand = null;
         }
 
-        private static IEnumerable<CodeInstruction> Unexpected(IEnumerable<CodeInstruction> instructions) {
-            PatchHelper.WarnOnce(
-                "Utils.ChebyshevDistance: the method does not build the three-value array this fix " +
-                "removes, so this fix is inactive. Another mod has most likely already rewritten the " +
-                "method - if so, nothing is wrong.");
+        private static IEnumerable<CodeInstruction> Unexpected(IEnumerable<CodeInstruction> instructions, MethodBase original) {
+            PatchHelper.LogStandDown(
+                "Utils.ChebyshevDistance", "the method does not build the three-value array this fix removes", original);
             return instructions;
         }
     }

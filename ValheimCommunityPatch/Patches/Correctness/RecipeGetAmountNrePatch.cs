@@ -34,7 +34,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(nameof(Recipe.GetAmount))]
-        private static IEnumerable<CodeInstruction> GetAmountTranspiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> GetAmountTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             if (Enabled == null || !Enabled.Value) { return instructions; }
 
             List<CodeInstruction> codes = PatchHelper.Copy(instructions);
@@ -51,9 +51,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             }
 
             if (patched == 0) {
-                PatchHelper.WarnOnce(
-                    "Recipe.GetAmount: found no m_quality load to guard, so this fix is inactive. Another " +
-                    "mod has most likely already rewritten the method - if so, nothing is wrong.");
+                PatchHelper.LogStandDown("Recipe.GetAmount", "found no m_quality load to guard", original);
                 return instructions;
             }
 

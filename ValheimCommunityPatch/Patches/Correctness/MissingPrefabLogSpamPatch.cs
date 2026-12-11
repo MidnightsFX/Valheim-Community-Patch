@@ -87,28 +87,28 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("CreateObject")]
-        private static IEnumerable<CodeInstruction> CreateObjectTranspiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> CreateObjectTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             if (!On) { return instructions; }
 
-            return PatchHelper.ReplaceCalls(instructions, LogWarningMethod, MissingSinkMethod, "ZNetScene.CreateObject");
+            return PatchHelper.ReplaceCalls(instructions, LogWarningMethod, MissingSinkMethod, "ZNetScene.CreateObject", patched: original);
         }
 
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("CreateObjectsSorted")]
-        private static IEnumerable<CodeInstruction> CreateObjectsSortedTranspiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> CreateObjectsSortedTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             if (!On) { return instructions; }
 
-            return PatchHelper.ReplaceCalls(instructions, LogMethod, DestroyedSinkMethod, "ZNetScene.CreateObjectsSorted", 1);
+            return PatchHelper.ReplaceCalls(instructions, LogMethod, DestroyedSinkMethod, "ZNetScene.CreateObjectsSorted", 1, original);
         }
 
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("CreateDistantObjects")]
-        private static IEnumerable<CodeInstruction> CreateDistantObjectsTranspiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> CreateDistantObjectsTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             if (!On) { return instructions; }
 
-            return PatchHelper.ReplaceCalls(instructions, LogMethod, DestroyedSinkMethod, "ZNetScene.CreateDistantObjects", 1);
+            return PatchHelper.ReplaceCalls(instructions, LogMethod, DestroyedSinkMethod, "ZNetScene.CreateDistantObjects", 1, original);
         }
 
         [HarmonyPatch(typeof(ZNetScene), "Shutdown")]

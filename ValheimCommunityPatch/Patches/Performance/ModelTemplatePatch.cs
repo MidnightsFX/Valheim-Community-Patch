@@ -60,13 +60,13 @@ namespace ValheimCommunityPatch.Patches.Performance {
         // Priority.Last: see ValheimCommunityPatch.ApplyPatches.
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
-        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) =>
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
             PatchHelper.ReplaceCalls(
                 instructions,
                 AccessTools.Method(typeof(SoftReferenceUtility), nameof(SoftReferenceUtility.Instantiate),
                     new[] { typeof(SoftReference<GameObject>), typeof(Vector3), typeof(Quaternion) }),
                 AccessTools.DeclaredMethod(typeof(ModelTemplatePatch), nameof(LocationModel)),
-                $"{FixName} (ZoneSystem.SpawnLocation)", expected: 1);
+                $"{FixName} (ZoneSystem.SpawnLocation)", expected: 1, patched: original);
 
         private static GameObject LocationModel(SoftReference<GameObject> prefab, Vector3 position, Quaternion rotation) =>
             Model(prefab, position, rotation, null, LocationTakeover);

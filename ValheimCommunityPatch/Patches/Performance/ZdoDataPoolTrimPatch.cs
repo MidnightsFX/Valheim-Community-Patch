@@ -203,10 +203,9 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
 
             if (replaced == 0) {
-                PatchHelper.WarnOnce(
-                    $"ZDOExtraData.{__originalMethod?.Name}: expected a ZDOHelper release call, found none, " +
-                    "so tables released there keep vanilla's pooling. Another mod has most likely " +
-                    "already rewritten it - if so, nothing is wrong.");
+                PatchHelper.LogStandDown(
+                    $"ZDOExtraData.{__originalMethod?.Name}", "expected a ZDOHelper release call, found none",
+                    __originalMethod, "tables released there keep vanilla's pooling");
                 return instructions;
             }
 

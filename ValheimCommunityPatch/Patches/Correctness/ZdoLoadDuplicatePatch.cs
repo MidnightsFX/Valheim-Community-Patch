@@ -51,20 +51,20 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(nameof(ZDOMan.Load))]
-        private static IEnumerable<CodeInstruction> LoadTranspiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> LoadTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             if (Enabled == null || !Enabled.Value) { return instructions; }
 
-            return PatchHelper.ReplaceCalls(instructions, DictionaryAddMethod, AddOrReplaceMethod, "ZDOMan.Load", expected: 3);
+            return PatchHelper.ReplaceCalls(instructions, DictionaryAddMethod, AddOrReplaceMethod, "ZDOMan.Load", expected: 3, patched: original);
         }
 
         // The chunked save format. Two sites: the portal chunk and the bulk index pass.
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(nameof(ZDOMan.LoadChunks))]
-        private static IEnumerable<CodeInstruction> LoadChunksTranspiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> LoadChunksTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             if (Enabled == null || !Enabled.Value) { return instructions; }
 
-            return PatchHelper.ReplaceCalls(instructions, DictionaryAddMethod, AddOrReplaceMethod, "ZDOMan.LoadChunks", expected: 2);
+            return PatchHelper.ReplaceCalls(instructions, DictionaryAddMethod, AddOrReplaceMethod, "ZDOMan.LoadChunks", expected: 2, patched: original);
         }
     }
 }

@@ -38,7 +38,10 @@ namespace ValheimCommunityPatch {
 
         public static bool CanDisableFix(string fixId) => FixRegistry.CanDisable(fixId);
 
-        public static bool DisableFix(string fixId, string reason) => FixRegistry.Disable(fixId, reason, DescribeCaller());
+        public static bool DisableFix(string fixId, string reason) {
+            string caller = DescribeCaller(out string callerGuid);
+            return FixRegistry.Disable(fixId, reason, caller, callerGuid);
+        }
 
         // ---- Terrain build queue (Fix Terrain Builder Throughput) ----
 
@@ -78,7 +81,8 @@ namespace ValheimCommunityPatch {
         // The mod that called into the API, for the log: the first frame that is not this mod,
         // the API file or the runtime's own plumbing, named by the plugin that owns its assembly.
         // Worked out here rather than taken from the caller, which could name anyone.
-        private static string DescribeCaller() {
+        private static string DescribeCaller(out string guid) {
+            guid = null;
             StackTrace trace = new StackTrace(1, false);
             for (int i = 0; i < trace.FrameCount; i++) {
                 MethodBase method = trace.GetFrame(i)?.GetMethod();
@@ -91,7 +95,11 @@ namespace ValheimCommunityPatch {
                 if (assembly == typeof(APIReceiver).Assembly || assembly == typeof(object).Assembly) { continue; }
                 if (type.Namespace == ApiNamespace) { continue; }
 
-                return $"{PluginOf(assembly)}, from {type.FullName}.{method.Name}";
+                PluginInfo plugin = PluginOf(assembly);
+                if (plugin == null) { return $"assembly {assembly.GetName().Name}, from {type.FullName}.{method.Name}"; }
+
+                guid = plugin.Metadata.GUID;
+                return $"{plugin.Metadata.Name} {plugin.Metadata.Version} ({guid}), from {type.FullName}.{method.Name}";
             }
 
             return "an unknown mod";
@@ -99,17 +107,15 @@ namespace ValheimCommunityPatch {
 
         // By file as well as by instance: BepInEx sets Instance only once the plugin's Awake has
         // returned, and Awake is where most mods will call.
-        private static string PluginOf(Assembly assembly) {
+        private static PluginInfo PluginOf(Assembly assembly) {
             string location = assembly.Location;
             foreach (PluginInfo info in Chainloader.PluginInfos.Values) {
                 bool sameFile = !string.IsNullOrEmpty(location)
                     && string.Equals(info.Location, location, StringComparison.OrdinalIgnoreCase);
-                if (sameFile || (info.Instance != null && info.Instance.GetType().Assembly == assembly)) {
-                    return $"{info.Metadata.Name} {info.Metadata.Version} ({info.Metadata.GUID})";
-                }
+                if (sameFile || (info.Instance != null && info.Instance.GetType().Assembly == assembly)) { return info; }
             }
 
-            return $"assembly {assembly.GetName().Name}";
+            return null;
         }
     }
 }

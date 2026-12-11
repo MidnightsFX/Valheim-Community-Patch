@@ -300,11 +300,11 @@ namespace ValheimCommunityPatch.Patches.Performance {
             // Priority.Last: see ValheimCommunityPatch.ApplyPatches.
             [HarmonyTranspiler]
             [HarmonyPriority(Priority.Last)]
-            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) =>
+            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
                 PatchHelper.ReplaceCalls(
                     instructions, InstantiateAt,
                     AccessTools.DeclaredMethod(typeof(WorldGenTimingStats), nameof(LocationObject)),
-                    "Log World Generation Timings (ZoneSystem.SpawnLocation)", expected: 1);
+                    "Log World Generation Timings (ZoneSystem.SpawnLocation)", expected: 1, patched: original);
         }
 
         private static GameObject LocationObject(GameObject original, Vector3 position, Quaternion rotation) {
@@ -356,12 +356,12 @@ namespace ValheimCommunityPatch.Patches.Performance {
             // Priority.Last: see ValheimCommunityPatch.ApplyPatches.
             [HarmonyTranspiler]
             [HarmonyPriority(Priority.Last)]
-            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) =>
+            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
                 PatchHelper.ReplaceCalls(
                     instructions,
                     AccessTools.Method(typeof(Object), nameof(Object.DestroyImmediate), new[] { typeof(Object) }),
                     AccessTools.DeclaredMethod(typeof(WorldGenTimingStats), nameof(DungeonTeardown)),
-                    "Log World Generation Timings (DungeonGenerator.Generate)", expected: 3);
+                    "Log World Generation Timings (DungeonGenerator.Generate)", expected: 3, patched: original);
         }
 
         private static void DungeonTeardown(Object target) {
@@ -416,11 +416,11 @@ namespace ValheimCommunityPatch.Patches.Performance {
             // Fix Background Dungeon Generation, which rewrites it; the hooks below time it.
             [HarmonyTranspiler]
             [HarmonyPriority(Priority.Last)]
-            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) =>
+            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
                 PatchHelper.ReplaceCalls(
                     instructions, InstantiateAt,
                     AccessTools.DeclaredMethod(typeof(WorldGenTimingStats), nameof(RoomObject)),
-                    "Log World Generation Timings (DungeonGenerator.PlaceRoom)", expected: 1);
+                    "Log World Generation Timings (DungeonGenerator.PlaceRoom)", expected: 1, patched: original);
         }
 
         // Set while a room's networked object is instantiated, so a room model instantiated from

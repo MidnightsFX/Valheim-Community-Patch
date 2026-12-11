@@ -31,7 +31,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         // Priority.Last: see ValheimCommunityPatch.ApplyPatches.
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
-        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             List<CodeInstruction> codes = PatchHelper.Copy(instructions);
 
             int replaced = 0;
@@ -62,10 +62,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
 
             if (replaced != 2) {
-                PatchHelper.WarnOnce(
-                    $"Player.Update: expected 2 hotbar key formats, found {replaced}, so this fix is " +
-                    "inactive. Another mod has most likely already rewritten the method - if so, " +
-                    "nothing is wrong.");
+                PatchHelper.LogStandDown("Player.Update", $"expected 2 hotbar key formats, found {replaced}", original);
                 return instructions;
             }
 

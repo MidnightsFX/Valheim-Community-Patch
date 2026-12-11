@@ -123,7 +123,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(typeof(CharacterDrop), nameof(CharacterDrop.GenerateDropList))]
-        private static IEnumerable<CodeInstruction> GenerateDropListTranspiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> GenerateDropListTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             List<CodeInstruction> codes = PatchHelper.Copy(instructions);
 
             int ownChance = codes.FindIndex(code => code.LoadsField(ChanceField));
@@ -134,10 +134,8 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             // In the game's order, with the locals loaded where the game loads them.
             if (ownChance < 1 || limit < ownChance || store < 0 || roll < store
                 || !codes[ownChance - 1].IsLdloc() || !codes[limit - 1].IsLdloc()) {
-                PatchHelper.WarnOnce(
-                    "CharacterDrop.GenerateDropList: the rare drop roll is not where this fix expects it, so " +
-                    "it is inactive here. Another mod has most likely already rewritten the method - if so, " +
-                    "nothing is wrong.");
+                PatchHelper.LogStandDown(
+                    "CharacterDrop.GenerateDropList", "the rare drop roll is not where this fix expects it", original);
                 return instructions;
             }
 

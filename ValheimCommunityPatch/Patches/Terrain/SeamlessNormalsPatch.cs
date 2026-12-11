@@ -72,7 +72,7 @@ namespace ValheimCommunityPatch.Patches.Terrain {
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("RebuildRenderMesh")]
-        private static IEnumerable<CodeInstruction> RebuildRenderMeshTranspiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> RebuildRenderMeshTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             List<CodeInstruction> codes = PatchHelper.Copy(instructions);
 
             int replaced = 0;
@@ -89,10 +89,9 @@ namespace ValheimCommunityPatch.Patches.Terrain {
             }
 
             if (replaced != 1) {
-                PatchHelper.WarnOnce(
-                    $"Heightmap.RebuildRenderMesh: expected 1 RecalculateTangents call, found {replaced}, " +
-                    "so the tangent half of the terrain seam fix is inactive. Another mod has most " +
-                    "likely already rewritten the method - if so, nothing is wrong.");
+                PatchHelper.LogStandDown(
+                    "Heightmap.RebuildRenderMesh", $"expected 1 RecalculateTangents call, found {replaced}", original,
+                    "the tangent half of the terrain seam fix is inactive");
                 return instructions;
             }
 

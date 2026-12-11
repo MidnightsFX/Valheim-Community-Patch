@@ -25,18 +25,27 @@ namespace ValheimCommunityPatch {
             if (Logged.Add(message)) { Logger.LogWarning(message); }
         }
 
-        // A method the rewrite found nothing in. With another mod's transpiler on it that is the
-        // expected outcome, so it is named at Info; without one, a game update is the likelier cause.
-        private static void LogStandDown(string site, string finding, MethodBase patched) {
+        /// <summary>
+        /// Logs a rewrite that found what it changes missing or changed, once a session, and leaves the
+        /// method to whoever got there first.
+        /// </summary>
+        /// <remarks>
+        /// With another mod's transpiler on the method that is the expected outcome, so the mod is named
+        /// at Info; without one, a game update is the likelier cause, so it is a warning.
+        /// </remarks>
+        /// <param name="finding">What the rewrite found, such as "expected 1 call(s) to X, found 0".</param>
+        /// <param name="patched">The transpiler's <c>MethodBase original</c>, so the other mod can be named.</param>
+        /// <param name="outcome">What is left undone, where that is less than the whole fix.</param>
+        internal static void LogStandDown(string site, string finding, MethodBase patched, string outcome = null) {
             string owners = OtherTranspilers(patched);
             if (owners == null) {
-                WarnOnce($"{site}: {finding}, so this fix is inactive here. Another mod has most likely " +
-                         "already rewritten the method - if so, nothing is wrong.");
+                WarnOnce($"{site}: {finding}, so {outcome ?? "this fix is inactive here"}. Another mod has most " +
+                         "likely already rewritten the method - if so, nothing is wrong.");
                 return;
             }
 
-            string message = $"{site}: {owners} also rewrites this method ({finding}), so this fix leaves " +
-                             "it to that mod. Nothing is wrong.";
+            string message = $"{site}: {owners} also rewrites this method ({finding}), so " +
+                             $"{outcome ?? "this fix leaves it to that mod"}. Nothing is wrong.";
             if (Logged.Add(message)) { Logger.LogInfo(message); }
         }
 
@@ -84,7 +93,8 @@ namespace ValheimCommunityPatch {
         /// </remarks>
         /// <param name="patched">
         /// The method being rewritten, which Harmony passes a transpiler as a <c>MethodBase original</c>
-        /// parameter. Given where another mod is known to rewrite the same calls, so the log can name it.
+        /// parameter, so a stand-down can name the mod that rewrote it first. Without it the
+        /// stand-down is a warning, since nothing shows another mod is the cause.
         /// </param>
         internal static IEnumerable<CodeInstruction> ReplaceCalls(
             IEnumerable<CodeInstruction> instructions, MethodInfo original, MethodInfo replacement,
@@ -129,9 +139,10 @@ namespace ValheimCommunityPatch {
         /// or when the number of matches is not <paramref name="expected"/> (or is zero for
         /// <see cref="AnyCount"/>), as <see cref="ReplaceCalls"/> does.
         /// </remarks>
+        /// <param name="patched">As for <see cref="ReplaceCalls"/>.</param>
         internal static IEnumerable<CodeInstruction> ReplaceAllMatches(
             IEnumerable<CodeInstruction> instructions, CodeMatch[] pattern, CodeInstruction[] replacement,
-            string site, int expected = AnyCount) {
+            string site, int expected = AnyCount, MethodBase patched = null) {
             // CodeMatcher copies every instruction it is given, so the input stays untouched for a bail-out.
             CodeMatcher matcher = new CodeMatcher(instructions);
 
@@ -141,10 +152,7 @@ namespace ValheimCommunityPatch {
                     CodeInstruction inner = matcher.InstructionAt(i);
                     if (inner.labels.Count == 0 && inner.blocks.Count == 0) { continue; }
 
-                    WarnOnce(
-                        $"{site}: a jump or exception block lands inside the code this fix rewrites, " +
-                        "so it is inactive here. Another mod has most likely already rewritten the " +
-                        "method - if so, nothing is wrong.");
+                    LogStandDown(site, "a jump or exception block lands inside the code this fix rewrites", patched);
                     return instructions;
                 }
 
@@ -162,10 +170,7 @@ namespace ValheimCommunityPatch {
             if (ok) { return matcher.InstructionEnumeration(); }
 
             string wanted = expected == AnyCount ? "at least 1" : expected.ToString();
-            WarnOnce(
-                $"{site}: expected {wanted} match(es) of the code this fix rewrites, found {found}, " +
-                "so this fix is inactive here. Another mod has most likely already rewritten the " +
-                "method - if so, nothing is wrong.");
+            LogStandDown(site, $"expected {wanted} match(es) of the code this fix rewrites, found {found}", patched);
             return instructions;
         }
 

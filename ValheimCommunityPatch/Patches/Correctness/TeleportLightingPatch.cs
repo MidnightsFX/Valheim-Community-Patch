@@ -113,9 +113,9 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("UpdateReflection")]
-        private static IEnumerable<CodeInstruction> UpdateReflectionTranspiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> UpdateReflectionTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             IEnumerable<CodeInstruction> codes = PatchHelper.ReplaceCalls(
-                instructions, GetReferencePositionMethod, ReferencePositionMethod, "ReflectionUpdate.UpdateReflection", 1);
+                instructions, GetReferencePositionMethod, ReferencePositionMethod, "ReflectionUpdate.UpdateReflection", 1, original);
 
             // ReplaceCalls hands back its input when it stands down.
             _anchored = !ReferenceEquals(codes, instructions);

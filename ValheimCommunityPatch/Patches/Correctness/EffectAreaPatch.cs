@@ -63,24 +63,24 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             return count;
         }
 
-        private static IEnumerable<CodeInstruction> ReplaceOverlapCall(IEnumerable<CodeInstruction> instructions, string method) {
+        private static IEnumerable<CodeInstruction> ReplaceOverlapCall(IEnumerable<CodeInstruction> instructions, string method, MethodBase original) {
             if (Enabled == null || !Enabled.Value) { return instructions; }
 
-            return PatchHelper.ReplaceCalls(instructions, OverlapSphereNonAllocMethod, GrowingOverlapMethod, "EffectArea." + method);
+            return PatchHelper.ReplaceCalls(instructions, OverlapSphereNonAllocMethod, GrowingOverlapMethod, "EffectArea." + method, patched: original);
         }
 
         // Priority.Last on both: see ValheimCommunityPatch.ApplyPatches.
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(typeof(EffectArea), nameof(EffectArea.IsPointInsideArea))]
-        private static IEnumerable<CodeInstruction> IsPointInsideAreaTranspiler(IEnumerable<CodeInstruction> instructions) =>
-            ReplaceOverlapCall(instructions, nameof(EffectArea.IsPointInsideArea));
+        private static IEnumerable<CodeInstruction> IsPointInsideAreaTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
+            ReplaceOverlapCall(instructions, nameof(EffectArea.IsPointInsideArea), original);
 
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(typeof(EffectArea), nameof(EffectArea.GetBaseValue))]
-        private static IEnumerable<CodeInstruction> GetBaseValueTranspiler(IEnumerable<CodeInstruction> instructions) =>
-            ReplaceOverlapCall(instructions, nameof(EffectArea.GetBaseValue));
+        private static IEnumerable<CodeInstruction> GetBaseValueTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
+            ReplaceOverlapCall(instructions, nameof(EffectArea.GetBaseValue), original);
 
         [HarmonyPrefix]
         [HarmonyPatch(typeof(EffectArea), nameof(EffectArea.CustomFixedUpdate))]

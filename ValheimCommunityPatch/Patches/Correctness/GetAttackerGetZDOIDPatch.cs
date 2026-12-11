@@ -44,7 +44,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         private static ZDOID AttackerId(HitData hit) =>
             Enabled.Value ? hit.m_attacker : hit.GetAttacker().GetZDOID();
 
-        private static IEnumerable<CodeInstruction> Rewrite(IEnumerable<CodeInstruction> instructions, string site) {
+        private static IEnumerable<CodeInstruction> Rewrite(IEnumerable<CodeInstruction> instructions, string site, MethodBase original) {
             if (Enabled == null || !Enabled.Value) { return instructions; }
 
             // Checked here because a pattern built from a null method would match any callvirt.
@@ -53,44 +53,44 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 return instructions;
             }
 
-            return PatchHelper.ReplaceAllMatches(instructions, GetAttackerZdoid, AttackerIdCall, site);
+            return PatchHelper.ReplaceAllMatches(instructions, GetAttackerZdoid, AttackerIdCall, site, patched: original);
         }
 
         // Priority.Last on all six: see ValheimCommunityPatch.ApplyPatches.
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(typeof(MineRock), nameof(MineRock.RPC_Hit))]
-        private static IEnumerable<CodeInstruction> MineRockHitTranspiler(IEnumerable<CodeInstruction> instructions) =>
-            Rewrite(instructions, "MineRock.RPC_Hit");
+        private static IEnumerable<CodeInstruction> MineRockHitTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
+            Rewrite(instructions, "MineRock.RPC_Hit", original);
 
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(typeof(MineRock5), nameof(MineRock5.DamageArea))]
-        private static IEnumerable<CodeInstruction> MineRock5DamageAreaTranspiler(IEnumerable<CodeInstruction> instructions) =>
-            Rewrite(instructions, "MineRock5.DamageArea");
+        private static IEnumerable<CodeInstruction> MineRock5DamageAreaTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
+            Rewrite(instructions, "MineRock5.DamageArea", original);
 
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(typeof(TreeBase), nameof(TreeBase.RPC_Damage))]
-        private static IEnumerable<CodeInstruction> TreeBaseDamageTranspiler(IEnumerable<CodeInstruction> instructions) =>
-            Rewrite(instructions, "TreeBase.RPC_Damage");
+        private static IEnumerable<CodeInstruction> TreeBaseDamageTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
+            Rewrite(instructions, "TreeBase.RPC_Damage", original);
 
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(typeof(TreeLog), nameof(TreeLog.RPC_Damage))]
-        private static IEnumerable<CodeInstruction> TreeLogDamageTranspiler(IEnumerable<CodeInstruction> instructions) =>
-            Rewrite(instructions, "TreeLog.RPC_Damage");
+        private static IEnumerable<CodeInstruction> TreeLogDamageTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
+            Rewrite(instructions, "TreeLog.RPC_Damage", original);
 
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(typeof(WearNTear), nameof(WearNTear.RPC_Damage))]
-        private static IEnumerable<CodeInstruction> WearNTearDamageTranspiler(IEnumerable<CodeInstruction> instructions) =>
-            Rewrite(instructions, "WearNTear.RPC_Damage");
+        private static IEnumerable<CodeInstruction> WearNTearDamageTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
+            Rewrite(instructions, "WearNTear.RPC_Damage", original);
 
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(typeof(WearNTear), nameof(WearNTear.Destroy))]
-        private static IEnumerable<CodeInstruction> WearNTearDestroyTranspiler(IEnumerable<CodeInstruction> instructions) =>
-            Rewrite(instructions, "WearNTear.Destroy");
+        private static IEnumerable<CodeInstruction> WearNTearDestroyTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
+            Rewrite(instructions, "WearNTear.Destroy", original);
     }
 }

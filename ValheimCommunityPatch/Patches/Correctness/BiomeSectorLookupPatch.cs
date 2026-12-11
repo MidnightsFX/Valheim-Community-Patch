@@ -133,10 +133,10 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         // Gameplay readers only, never terrain, vegetation or location placement: paint is worked out
         // on every load but vegetation is saved when land generates, so a corrected lookup there
         // repaints land around its old vegetation and disagrees with peers without the fix.
-        private static IEnumerable<CodeInstruction> CorrectLookups(IEnumerable<CodeInstruction> instructions, string site) {
+        private static IEnumerable<CodeInstruction> CorrectLookups(IEnumerable<CodeInstruction> instructions, string site, MethodBase original) {
             if (Enabled == null || !Enabled.Value) { return instructions; }
 
-            return PatchHelper.ReplaceCalls(instructions, GetBiomeSectorMethod, CorrectedSectorMethod, site, expected: 1);
+            return PatchHelper.ReplaceCalls(instructions, GetBiomeSectorMethod, CorrectedSectorMethod, site, expected: 1, patched: original);
         }
 
         // ---- the player's biome ----------------------------------------------------------------
@@ -159,11 +159,11 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         // Priority.Last: see ValheimCommunityPatch.ApplyPatches.
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
-        private static IEnumerable<CodeInstruction> UpdateBiomeTranspiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> UpdateBiomeTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             if (Enabled == null || !Enabled.Value) { return instructions; }
 
-            IEnumerable<CodeInstruction> codes = CorrectLookups(instructions, "Player.UpdateBiome");
-            return PatchHelper.ReplaceCalls(codes, ZLogWarningMethod, SinkMethod, "Player.UpdateBiome", expected: 1);
+            IEnumerable<CodeInstruction> codes = CorrectLookups(instructions, "Player.UpdateBiome", original);
+            return PatchHelper.ReplaceCalls(codes, ZLogWarningMethod, SinkMethod, "Player.UpdateBiome", expected: 1, patched: original);
         }
 
         // ---- other readers ---------------------------------------------------------------------
@@ -174,14 +174,14 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             [HarmonyTranspiler]
             [HarmonyPriority(Priority.Last)]
             [HarmonyPatch(typeof(EnvMan), "GetBiome")]
-            private static IEnumerable<CodeInstruction> Biome(IEnumerable<CodeInstruction> instructions) =>
-                CorrectLookups(instructions, "EnvMan.GetBiome");
+            private static IEnumerable<CodeInstruction> Biome(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
+                CorrectLookups(instructions, "EnvMan.GetBiome", original);
 
             [HarmonyTranspiler]
             [HarmonyPriority(Priority.Last)]
             [HarmonyPatch(typeof(EnvMan), "GetEnvironmentOverride")]
-            private static IEnumerable<CodeInstruction> Override(IEnumerable<CodeInstruction> instructions) =>
-                CorrectLookups(instructions, "EnvMan.GetEnvironmentOverride");
+            private static IEnumerable<CodeInstruction> Override(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
+                CorrectLookups(instructions, "EnvMan.GetEnvironmentOverride", original);
         }
 
         // The biome name shown on the map.
@@ -189,8 +189,8 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         internal static class MapLabelHook {
             [HarmonyTranspiler]
             [HarmonyPriority(Priority.Last)]
-            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) =>
-                CorrectLookups(instructions, "Minimap.UpdateBiome");
+            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
+                CorrectLookups(instructions, "Minimap.UpdateBiome", original);
         }
 
         // Alt biomes scale the chance of a spawned creature levelling up.
@@ -199,14 +199,14 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             [HarmonyTranspiler]
             [HarmonyPriority(Priority.Last)]
             [HarmonyPatch(typeof(SpawnSystem), nameof(SpawnSystem.GetLevelUpChance), typeof(Vector3), typeof(float))]
-            private static IEnumerable<CodeInstruction> SpawnSystemChance(IEnumerable<CodeInstruction> instructions) =>
-                CorrectLookups(instructions, "SpawnSystem.GetLevelUpChance");
+            private static IEnumerable<CodeInstruction> SpawnSystemChance(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
+                CorrectLookups(instructions, "SpawnSystem.GetLevelUpChance", original);
 
             [HarmonyTranspiler]
             [HarmonyPriority(Priority.Last)]
             [HarmonyPatch(typeof(SpawnArea), nameof(SpawnArea.GetLevelUpChance))]
-            private static IEnumerable<CodeInstruction> SpawnAreaChance(IEnumerable<CodeInstruction> instructions) =>
-                CorrectLookups(instructions, "SpawnArea.GetLevelUpChance");
+            private static IEnumerable<CodeInstruction> SpawnAreaChance(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
+                CorrectLookups(instructions, "SpawnArea.GetLevelUpChance", original);
         }
 
         // Diagnostic only: vanilla rebuilds the grid from scratch on every world load and join.

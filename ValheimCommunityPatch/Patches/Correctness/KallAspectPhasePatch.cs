@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using BepInEx;
+using BepInEx.Bootstrap;
 using HarmonyLib;
 using UnityEngine;
 
@@ -14,6 +16,13 @@ namespace ValheimCommunityPatch.Patches.Correctness {
 
         private const string FixName = "Fix Kall Aspect Phase";
 
+        // Also named by the plugin's soft dependency, which loads SLS first so Prepare can see it.
+        internal const string StarLevelSystemGuid = "MidnightsFX.StarLevelSystem";
+        // From this version SLS runs its own copy of this fix, for its starred Kall, on every machine in the
+        // world, which this mod need not be.
+        // System.Version: the game declares a global Version class of its own.
+        private static readonly System.Version StarLevelSystemKallVersion = new System.Version(1, 36, 0);
+
         internal static void BindConfig() {
             Enabled = ValConfig.BindFixToggle(
                 typeof(KallAspectPhasePatch),
@@ -21,13 +30,35 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 FixName,
                 true,
                 "Stops Kall's Aspects hurting each other, makes each Aspect killed take an equal share of his " +
-                "health, and starts his last phase once all of them are dead or none has been around for a minute.");
+                "health, and starts his last phase once all of them are dead or none has been around for a minute " +
+                "(inactive with Star Level System 1.36.0 or later, which does the same).");
+        }
+
+        private static bool _loggedStandDown;
+
+        [HarmonyPrepare]
+        private static bool Prepare() {
+            if (!Chainloader.PluginInfos.TryGetValue(StarLevelSystemGuid, out PluginInfo sls)) { return true; }
+
+            System.Version version = sls?.Metadata?.Version;
+            if (version == null || version < StarLevelSystemKallVersion) { return true; }
+
+            FixRegistry.MarkStoodDown(typeof(KallAspectPhasePatch), StarLevelSystemGuid);
+            if (!_loggedStandDown) {
+                _loggedStandDown = true;
+                Logger.LogInfo(
+                    $"Star Level System {version} is loaded and runs the same Kall Aspect fix, so '{FixName}' " +
+                    "stands down and leaves it to SLS.");
+            }
+
+            return false;
         }
 
         // Phase 1's death effects spawn phase 2 and the first summon projectile.
         private const string PhaseOnePrefab = "FrozenKing";
 
-        // On phase 2's ZDO, so a new owner carries on the count and every fight starts from zero.
+        // On phase 2's ZDO, so a new owner carries on the count and every fight starts from zero. Star Level
+        // System counts under the same key, so a fight carries on whichever of the two runs the fix.
         private static readonly int KillsKey = "VCP_KallAspectKills".GetStableHashCode();
 
         private static int _phaseTwo;

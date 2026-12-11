@@ -150,7 +150,7 @@ namespace ValheimCommunityPatch.Patches.Terrain {
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("RebuildRenderMesh")]
-        private static IEnumerable<CodeInstruction> RebuildRenderMeshTranspiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> RebuildRenderMeshTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             const string site = "Heightmap.RebuildRenderMesh";
             if (GameColorMethod == null || GameColor == null || ToColor32Method == null
                 || BeginTileMethod == null || VertexColorMethod == null) {
@@ -176,10 +176,11 @@ namespace ValheimCommunityPatch.Patches.Terrain {
             }
 
             if (replaced != 1) {
-                PatchHelper.WarnOnce(
-                    $"{site}: expected 1 per-vertex GetBiomeColor call, found {(replaced < 0 ? "one this pass cannot rewrite" : replaced.ToString())}, " +
-                    "so terrain colors are worked out per vertex as before. Another mod has most likely already " +
-                    "rewritten the method - if so, nothing is wrong.");
+                PatchHelper.LogStandDown(
+                    site,
+                    $"expected 1 per-vertex GetBiomeColor call, found {(replaced < 0 ? "one this pass cannot rewrite" : replaced.ToString())}",
+                    original,
+                    "terrain colors are worked out per vertex as before");
                 return instructions;
             }
 

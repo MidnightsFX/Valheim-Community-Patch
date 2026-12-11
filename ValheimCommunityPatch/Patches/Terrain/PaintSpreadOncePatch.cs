@@ -81,9 +81,9 @@ namespace ValheimCommunityPatch.Patches.Terrain {
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("PaintCleared")]
-        private static IEnumerable<CodeInstruction> PaintClearedTranspiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> PaintClearedTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             MethodInfo readPaint = AccessTools.Method(typeof(PaintSpreadOncePatch), nameof(ReadPaint));
-            return PatchHelper.ReplaceCalls(instructions, FindGetMask(readPaint), readPaint, "TerrainComp.PaintCleared");
+            return PatchHelper.ReplaceCalls(instructions, FindGetMask(readPaint), readPaint, "TerrainComp.PaintCleared", patched: original);
         }
 
         // spread copies a painted border texel into the neighbour's compiler and pokes its heightmap, which
@@ -170,7 +170,7 @@ namespace ValheimCommunityPatch.Patches.Terrain {
             // the first of spread's two writes, reusing the two locals that statement loads.
             [HarmonyTranspiler]
             [HarmonyPriority(Priority.Last)]
-            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) {
+            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
                 List<CodeInstruction> codes = PatchHelper.Copy(instructions);
 
                 int site = -1;
@@ -183,10 +183,9 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                 }
 
                 if (found != 1 || !codes[site - 1].IsLdloc() || !codes[site + 1].IsLdloc()) {
-                    PatchHelper.WarnOnce(
-                        $"TerrainComp.PaintCleared spread: expected one neighbour paint write, found {found}, " +
-                        "so 'Fix Terrain Paint Doubling' is inactive. Another mod has most likely already " +
-                        "rewritten the method - if so, nothing is wrong.");
+                    PatchHelper.LogStandDown(
+                        "TerrainComp.PaintCleared spread", $"expected one neighbour paint write, found {found}", original,
+                        "'Fix Terrain Paint Doubling' is inactive");
                     return instructions;
                 }
 

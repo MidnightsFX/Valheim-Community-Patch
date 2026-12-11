@@ -157,7 +157,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(typeof(SEMan), nameof(SEMan.Update))]
-        private static IEnumerable<CodeInstruction> UpdateTranspiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> UpdateTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             _expiryHooked = false;
 
             // Checked here because a pattern built from a null member would match any operand.
@@ -172,10 +172,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 new CodeMatch(OpCodes.Ldfld, RemoveListField),
                 new CodeMatch(OpCodes.Callvirt, ListClearMethod));
             if (matcher.IsInvalid) {
-                PatchHelper.WarnOnce(
-                    $"{FixName}: SEMan.Update no longer clears its expired effects where expected, so " +
-                    "this fix is inactive. Another mod has most likely already rewritten the method - if " +
-                    "so, nothing is wrong.");
+                PatchHelper.LogStandDown(
+                    $"{FixName} (SEMan.Update)", "expired effects are not cleared where this fix expects", original);
                 return instructions;
             }
 

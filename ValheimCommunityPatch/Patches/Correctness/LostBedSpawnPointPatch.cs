@@ -44,9 +44,9 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("FindSpawnPoint")]
-        private static IEnumerable<CodeInstruction> FindSpawnPointTranspiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> FindSpawnPointTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             IEnumerable<CodeInstruction> swapped = PatchHelper.ReplaceCalls(
-                instructions, ClearCustomSpawnPointMethod, GuardedClearMethod, "Game.FindSpawnPoint", expected: 1);
+                instructions, ClearCustomSpawnPointMethod, GuardedClearMethod, "Game.FindSpawnPoint", expected: 1, patched: original);
             if (ReferenceEquals(swapped, instructions)) { return instructions; }
 
             // Vanilla logs the failure on every retry; with a short respawn wait that is every

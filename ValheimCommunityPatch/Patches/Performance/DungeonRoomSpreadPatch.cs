@@ -82,15 +82,15 @@ namespace ValheimCommunityPatch.Patches.Performance {
         // Priority.Last: see ValheimCommunityPatch.ApplyPatches. Both rewrites or neither.
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
-        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             IEnumerable<CodeInstruction> spawned = PatchHelper.ReplaceCalls(
                 instructions, SpawnMethod, AccessTools.Method(typeof(DungeonRoomSpreadPatch), nameof(SpawnOrQueue)),
-                "DungeonGenerator.OnRoomLoaded", expected: 1);
+                "DungeonGenerator.OnRoomLoaded", expected: 1, patched: original);
             if (ReferenceEquals(spawned, instructions)) { return instructions; }
 
             IEnumerable<CodeInstruction> released = PatchHelper.ReplaceCalls(
                 spawned, ReleaseMethod, AccessTools.Method(typeof(DungeonRoomSpreadPatch), nameof(ReleaseUnlessQueued)),
-                "DungeonGenerator.OnRoomLoaded", expected: 1);
+                "DungeonGenerator.OnRoomLoaded", expected: 1, patched: original);
             if (ReferenceEquals(released, spawned)) { return instructions; }
 
             return released;

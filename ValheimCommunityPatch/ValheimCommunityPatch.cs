@@ -18,12 +18,13 @@ namespace ValheimCommunityPatch
     [BepInDependency(HearthBelowCompat.Guid, BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(Patches.Correctness.RareDropPityPatch.SaveYourLuckGuid, BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(Patches.Performance.ServerMapCachePatch.ExpandWorldSizeGuid, BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency(Patches.Correctness.KallAspectPhasePatch.StarLevelSystemGuid, BepInDependency.DependencyFlags.SoftDependency)]
     [NetworkCompatibility(CompatibilityLevel.VersionCheckOnly, VersionStrictness.Minor)]
     internal class ValheimCommunityPatch : BaseUnityPlugin
     {
         public const string PluginGUID = "MidnightsFX.ValheimCommunityPatch";
         public const string PluginName = "ValheimCommunityPatch";
-        public const string PluginVersion = "0.49.0";
+        public const string PluginVersion = "0.50.0";
 
         internal static ManualLogSource Log;
 
@@ -93,7 +94,7 @@ namespace ValheimCommunityPatch
                     }
 
                     // Empty when the class's Prepare declined, which is how fixes stand down at
-                    // startup for a mod they know (HearthBelow, NPS).
+                    // startup for a mod they know (HearthBelow, NPS, SLS).
                     List<MethodInfo> patched = harmony.CreateClassProcessor(type).Patch();
                     FixRegistry.RecordPatched(type, patched != null && patched.Count > 0);
                     if (isFix) {

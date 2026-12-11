@@ -54,8 +54,8 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("UpdateLoopingConcurrency")]
-        private static IEnumerable<CodeInstruction> UpdateLoopingConcurrencyTranspiler(IEnumerable<CodeInstruction> instructions) =>
-            PatchHelper.ReplaceCalls(instructions, InsertSortMethod, InsertAudibleMethod, "AudioMan.UpdateLoopingConcurrency", expected: 1);
+        private static IEnumerable<CodeInstruction> UpdateLoopingConcurrencyTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
+            PatchHelper.ReplaceCalls(instructions, InsertSortMethod, InsertAudibleMethod, "AudioMan.UpdateLoopingConcurrency", expected: 1, patched: original);
 
         // Takes the place of Utils.InsertSortNoAlloc(m_tmpSameSfx, sfx, m_tmpSameSfxDistance, distance).
         // A skipped sound keeps its last audible or muted state until it is ranked again. The filter is

@@ -28,7 +28,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(nameof(WearNTear.UpdateSnowVisual))]
-        private static IEnumerable<CodeInstruction> UpdateSnowVisualTranspiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> UpdateSnowVisualTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             if (SetValueDefinition == null || SetSnowLevelMethod == null) {
                 PatchHelper.WarnOnce($"{Site}: MaterialMan.SetValue was not found, so this fix is inactive.");
                 return instructions;
@@ -51,9 +51,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
 
             if (replaced != 1) {
-                PatchHelper.WarnOnce(
-                    $"{Site}: expected 1 snow level write, found {replaced}, so this fix is inactive. Another mod has " +
-                    "most likely already rewritten the method - if so, nothing is wrong.");
+                PatchHelper.LogStandDown(Site, $"expected 1 snow level write, found {replaced}", original);
                 return instructions;
             }
 

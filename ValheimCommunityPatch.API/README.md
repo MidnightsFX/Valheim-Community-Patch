@@ -97,7 +97,8 @@ if (CommunityPatchAPI.CanDisableFix("ZoneGenPacingPatch")) {
   a fix off leaves it on for the server and for every other player.
 - Every request is logged as a warning naming your mod, worked out from the call stack rather than
   from anything you pass, with the reason you give, so an admin can see why a fix stopped. A repeat
-  of the same request is logged only at debug level.
+  of the same request is logged only at debug level, and so is a request for a fix that already
+  stood down at startup for your mod.
 - Call it from the main thread. The best place is your `Awake` (with the soft dependency above), so the
   fix never runs at all; calling it later in a session works too.
 - It returns true when the fix is off for the rest of the session, including when it was not running

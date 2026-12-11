@@ -79,26 +79,26 @@ namespace ValheimCommunityPatch.Patches.Performance {
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(typeof(ZSyncTransform), "OwnerSync")]
-        private static IEnumerable<CodeInstruction> OwnerSyncTranspiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> OwnerSyncTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             IEnumerable<CodeInstruction> codes = RedirectFirstWrite(
-                instructions, SetPositionMethod, null, WritePositionMethod, "ZSyncTransform.OwnerSync", expected: 1, keyed: false);
+                instructions, SetPositionMethod, null, WritePositionMethod, "ZSyncTransform.OwnerSync", original, expected: 1, keyed: false);
             return RedirectFirstWrite(
-                codes, SetVec3Method, VelocityKey, WriteVelocityMethod, "ZSyncTransform.OwnerSync", expected: 2);
+                codes, SetVec3Method, VelocityKey, WriteVelocityMethod, "ZSyncTransform.OwnerSync", original, expected: 2);
         }
 
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(typeof(Character), "SyncVelocity")]
-        private static IEnumerable<CodeInstruction> SyncVelocityTranspiler(IEnumerable<CodeInstruction> instructions) =>
-            RedirectFirstWrite(instructions, SetVec3Method, BodyVelocityKey, WriteBodyVelocityMethod, "Character.SyncVelocity", expected: 1);
+        private static IEnumerable<CodeInstruction> SyncVelocityTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
+            RedirectFirstWrite(instructions, SetVec3Method, BodyVelocityKey, WriteBodyVelocityMethod, "Character.SyncVelocity", original, expected: 1);
 
         // The first s_tiltrot write is the ground-tilt branch; the second is the wall-run branch,
         // which only players reach, and is left alone.
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(typeof(Character), "UpdateGroundTilt")]
-        private static IEnumerable<CodeInstruction> UpdateGroundTiltTranspiler(IEnumerable<CodeInstruction> instructions) =>
-            RedirectFirstWrite(instructions, SetQuaternionMethod, TiltKey, WriteTiltMethod, "Character.UpdateGroundTilt", expected: 2);
+        private static IEnumerable<CodeInstruction> UpdateGroundTiltTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
+            RedirectFirstWrite(instructions, SetQuaternionMethod, TiltKey, WriteTiltMethod, "Character.UpdateGroundTilt", original, expected: 2);
 
         // Rewrites the first of exactly `expected` calls to `original` whose key argument is loaded
         // from `key` (every call, when not keyed) into a static call to `replacement`, which takes
@@ -106,7 +106,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         // PatchHelper.ReplaceCalls: any other count leaves the method as it was, and says so.
         private static IEnumerable<CodeInstruction> RedirectFirstWrite(
             IEnumerable<CodeInstruction> instructions, MethodInfo original, FieldInfo key, MethodInfo replacement,
-            string site, int expected, bool keyed = true) {
+            string site, MethodBase patched, int expected, bool keyed = true) {
             if (original == null || replacement == null || (keyed && key == null)) {
                 PatchHelper.WarnOnce($"{site}: a method or field '{FixName}' needs could not be resolved, so it is inactive here.");
                 return instructions;
@@ -126,10 +126,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
             if (found != expected) {
                 string what = keyed ? key.Name : original.Name;
-                PatchHelper.WarnOnce(
-                    $"{site}: expected {expected} {what} write(s), found {found}, so '{FixName}' leaves " +
-                    "it to vanilla. Another mod has most likely already rewritten the method - if so, " +
-                    "nothing is wrong.");
+                PatchHelper.LogStandDown(
+                    site, $"expected {expected} {what} write(s), found {found}", patched, $"'{FixName}' leaves it to vanilla");
                 return instructions;
             }
 

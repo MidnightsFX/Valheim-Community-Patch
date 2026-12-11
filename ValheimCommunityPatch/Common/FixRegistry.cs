@@ -34,6 +34,7 @@ namespace ValheimCommunityPatch {
             internal Outcome Outcome;
             internal ConfigEntry<bool> Toggle;
             internal volatile bool StoodDown;
+            internal volatile string StoodDownFor;
             internal readonly FixSwitch Switch = new FixSwitch();
         }
 
@@ -85,9 +86,16 @@ namespace ValheimCommunityPatch {
         }
 
         /// <summary>Records that a fix has given way to another mod, or found its own hooks missing, for the rest of the session.</summary>
-        internal static void MarkStoodDown(Type patchClass) {
+        /// <param name="forMod">
+        /// The plugin GUID of a mod that runs the same fix itself, whose own <see cref="Disable"/> request for
+        /// this fix is then expected and logged only at debug level.
+        /// </param>
+        internal static void MarkStoodDown(Type patchClass, string forMod = null) {
             Entry entry = Get(patchClass);
-            if (entry != null) { entry.StoodDown = true; }
+            if (entry == null) { return; }
+
+            entry.StoodDown = true;
+            if (forMod != null) { entry.StoodDownFor = forMod; }
         }
 
         /// <summary>
@@ -158,12 +166,13 @@ namespace ValheimCommunityPatch {
         /// mod does without the server admin's say. Main thread: a fix may tidy up on turn-off.
         /// </summary>
         /// <param name="caller">Who asked, as the API receiver worked it out from the call stack.</param>
+        /// <param name="callerGuid">The plugin GUID of the mod that asked, or null when it is not a plugin.</param>
         /// <returns>
         /// True when the fix is off for the rest of the session: turned off now or earlier, never
         /// applied this session, or stood down already. False for an unknown id, a fix that cannot
         /// be turned off while the game runs, or a call from another thread.
         /// </returns>
-        internal static bool Disable(string fixId, string reason, string caller) {
+        internal static bool Disable(string fixId, string reason, string caller, string callerGuid) {
             string asked = string.IsNullOrEmpty(reason) ? "" : $" Reason given: \"{reason}\".";
 
             // Turning off can wake objects and release queued work, which is Unity work.
@@ -186,6 +195,14 @@ namespace ValheimCommunityPatch {
             }
 
             string name = Describe(fixId, entry);
+
+            // The mod this fix already stood down for asks anyway, since older versions of this mod
+            // do not stand down for it.
+            if (callerGuid != null && callerGuid == entry.StoodDownFor) {
+                Logger.LogDebug($"{caller} asked to turn off {name}, which already stood down for it.{asked}");
+                return true;
+            }
+
             int state = GetState(fixId);
             bool notRunning = state == StateNotApplied || state == StateFailed;
 

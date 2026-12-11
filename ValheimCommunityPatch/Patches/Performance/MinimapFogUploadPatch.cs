@@ -53,7 +53,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         // Priority.Last: see ValheimCommunityPatch.ApplyPatches.
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
-        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             List<CodeInstruction> codes = PatchHelper.Copy(instructions);
 
             int replaced = 0;
@@ -72,10 +72,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
 
             if (replaced != 1) {
-                PatchHelper.WarnOnce(
-                    $"Minimap.Explore: expected 1 fog texture Apply call, found {replaced}, so this fix is " +
-                    "inactive. Another mod has most likely already rewritten the method - if so, " +
-                    "nothing is wrong.");
+                PatchHelper.LogStandDown("Minimap.Explore", $"expected 1 fog texture Apply call, found {replaced}", original);
                 return instructions;
             }
 

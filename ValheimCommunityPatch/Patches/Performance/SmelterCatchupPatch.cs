@@ -52,10 +52,10 @@ namespace ValheimCommunityPatch.Patches.Performance {
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("UpdateSmelter")]
-        private static IEnumerable<CodeInstruction> UpdateSmelterTranspiler(IEnumerable<CodeInstruction> instructions) =>
+        private static IEnumerable<CodeInstruction> UpdateSmelterTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
             PatchHelper.ReplaceCalls(
-                PatchHelper.ReplaceCalls(instructions, GetFuelMethod, FuelMethod, Site, expected: 2),
-                GetQueuedOreMethod, QueuedOreMethod, Site, expected: 2);
+                PatchHelper.ReplaceCalls(instructions, GetFuelMethod, FuelMethod, Site, expected: 2, patched: original),
+                GetQueuedOreMethod, QueuedOreMethod, Site, expected: 2, patched: original);
 
         /// <summary>
         /// Drops both memos when the ZDO changed identity or revision. ZDO.Set raises the revision only

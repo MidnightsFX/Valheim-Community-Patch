@@ -68,10 +68,10 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("FindGround")]
-        private static IEnumerable<CodeInstruction> FindGroundTranspiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> FindGroundTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             if (Enabled == null || !Enabled.Value) { return instructions; }
 
-            return PatchHelper.ReplaceCalls(instructions, RaycastNonAllocMethod, SortedRaycastMethod, "Pathfinding.FindGround", expected: 1);
+            return PatchHelper.ReplaceCalls(instructions, RaycastNonAllocMethod, SortedRaycastMethod, "Pathfinding.FindGround", expected: 1, patched: original);
         }
     }
 }

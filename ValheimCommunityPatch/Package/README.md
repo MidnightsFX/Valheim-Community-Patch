@@ -482,6 +482,13 @@ is also what everything stands on, so it runs on every side too.
   and nothing left to summon. A summoning phase with no Aspect around for a minute, such as a fight
   already stuck in a world, also ends. The game that controls an Aspect needs the mod for its immunity,
   and the game that controls Kall for the phase.
+- **Fix Floating Rugs** *(client)* — lays rugs and carpets on the highest floor or ground under them
+  instead of a few centimeters above where they are placed, so they neither hover nor have the floor
+  show through: a rug across two floors rests on the higher one, one on an iron floor on top of the
+  bars, and one on uneven ground above its bumps. Building or removing a floor under a rug moves it
+  too. Ground that rises more than a few centimeters under a rug, as on a slope, still shows through,
+  and snow on a floor may cover a rug. Snowy and Ashlands ground, which the game draws raised when
+  tessellation is on, keeps the game's rug height.
 
 The log fixes, Fix Biome Sector Lookup's warning, Fix Equipment Texture Errors and Fix Cloth Wind
 Shelter Errors redirect rather than delete: turn on `EnableDebugMode` and the messages come back.
@@ -692,6 +699,7 @@ The mods involved:
 | Fix Slow Sleep Skip | FiresFixes | The defect and the approach; physics time here instead of real time, so a paused game does not skip |
 | Fix Unlock Message Error On Death | FiresFixes | The defect and the approach of holding the summary until respawn |
 | Fix Kall Aspect Phase | MidnightsFX | — |
+| Fix Floating Rugs | Krosshair (wire) | The report, the cause and the first version of the fix ([ValheimWirePatches](https://github.com/Krosshair/WireMods/tree/main/ValheimWirePatches)) |
 
 ### Server memory
 
@@ -769,9 +777,11 @@ scheduled to run **after** everyone else's, and each one checks that it found wh
 leaves the method alone if it did not. So where another mod has already fixed the same defect, that
 mod's version wins and this one stands down rather than fighting it.
 
-When that happens you will see a line like *"found no ZLog.Log calls to redirect, so this fix is
-inactive"* in the log, once a session. That is the mechanism working, not a failure. A real failure
-looks different — `fix(es) failed` on the startup line, with the exception above it.
+When that happens the log names the other mod once a session, at info level, with a line like
+*"... also rewrites this method (expected 1 call(s) to Object.Instantiate, found 0), so this fix leaves
+it to that mod"*. That is the mechanism working, not a failure. The same stand-down with no other mod's
+rewrite on the method is logged as a warning, since a game update is then the likelier cause. A real
+failure looks different — `fix(es) failed` on the startup line, with the exception above it.
 
 Object unloading follows the same principle. Fix Unload Discovery Scan and Fix Object Unload Crash
 decide what to unload only after every other mod has had its say, so a mod that keeps an object
@@ -903,6 +913,15 @@ now does that setup on the new material itself, as a reload would. Nothing needs
 Known overlap: **SaveYourLuckBruh** rewrites the same rare drop countdowns. While it is installed, Fix
 Rare Drop Pity stands down and says so once in the log with *"SaveYourLuckBruh is loaded"*, and its rules
 apply instead.
+
+Known overlap: **Star Level System** 1.36.0 and later runs its own copy of Fix Kall Aspect Phase for its
+starred Kall, on every machine in the world, and counts Aspect deaths under the same key, so a fight
+carries on whichever of the two ran it. While it is installed this mod's version stands down and says so
+once in the log with *"Star Level System ... runs the same Kall Aspect fix"*.
+
+Known overlap: **Valheim Wire Patches** 0.1.5 has its own floating rug fix, which puts rugs back where
+it wants them even while its setting is off. While a version with that fix is installed, Fix Floating
+Rugs stands down and says so once in the log with *"Valheim Wire Patches has its own floating rug fix"*.
 
 Known overlap: **ValheimPerformanceOptimizations** replaces the game's reflection probe updater with
 its own in a `ReflectionUpdate.Start` prefix. Fix Lighting After Teleport and Fix Lightning Flash

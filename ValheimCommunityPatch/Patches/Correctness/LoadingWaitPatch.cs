@@ -470,9 +470,9 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             [HarmonyTranspiler]
             [HarmonyPriority(Priority.Last)]
             [HarmonyPatch("UpdateTeleport")]
-            private static IEnumerable<CodeInstruction> UpdateTeleportTranspiler(IEnumerable<CodeInstruction> instructions) {
+            private static IEnumerable<CodeInstruction> UpdateTeleportTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
                 IEnumerable<CodeInstruction> swapped = PatchHelper.ReplaceCalls(
-                    instructions, IsAreaReadyMethod, ConfirmedAreaReadyMethod, "Player.UpdateTeleport", expected: 1);
+                    instructions, IsAreaReadyMethod, ConfirmedAreaReadyMethod, "Player.UpdateTeleport", expected: 1, patched: original);
                 if (ReferenceEquals(swapped, instructions)) { return instructions; }
 
                 // The arrival wait is the only 8 in the method.
@@ -497,10 +497,9 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 }
 
                 if (found > 1) {
-                    PatchHelper.WarnOnce(
-                        $"Player.UpdateTeleport: expected 1 arrival wait constant, found {found}, so 'Fix Loading " +
-                        "Screen Wait' leaves portals alone. Another mod has most likely already rewritten the " +
-                        "method - if so, nothing is wrong.");
+                    PatchHelper.LogStandDown(
+                        "Player.UpdateTeleport", $"expected 1 arrival wait constant, found {found}", original,
+                        "'Fix Loading Screen Wait' leaves portals alone");
                     return instructions;
                 }
 
@@ -539,10 +538,10 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             [HarmonyTranspiler]
             [HarmonyPriority(Priority.Last)]
             [HarmonyPatch("FindSpawnPoint")]
-            private static IEnumerable<CodeInstruction> FindSpawnPointTranspiler(IEnumerable<CodeInstruction> instructions) {
+            private static IEnumerable<CodeInstruction> FindSpawnPointTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
                 // Logout point, bed and start location each ask IsAreaReady once.
                 IEnumerable<CodeInstruction> swapped = PatchHelper.ReplaceCalls(
-                    instructions, IsAreaReadyMethod, ConfirmedAreaReadyMethod, "Game.FindSpawnPoint", expected: 3);
+                    instructions, IsAreaReadyMethod, ConfirmedAreaReadyMethod, "Game.FindSpawnPoint", expected: 3, patched: original);
                 if (ReferenceEquals(swapped, instructions)) { return instructions; }
 
                 // "ldarg.0; ldfld m_respawnLoadDuration" becomes "ldarg.0; call RespawnMinimum(Game)":
@@ -559,10 +558,9 @@ namespace ValheimCommunityPatch.Patches.Correctness {
 
                 if (found == 2) { return codes; }
 
-                PatchHelper.WarnOnce(
-                    $"Game.FindSpawnPoint: expected 2 reads of m_respawnLoadDuration, found {found}, so 'Fix " +
-                    "Loading Screen Wait' leaves respawns alone. Another mod has most likely already rewritten " +
-                    "the method - if so, nothing is wrong.");
+                PatchHelper.LogStandDown(
+                    "Game.FindSpawnPoint", $"expected 2 reads of m_respawnLoadDuration, found {found}", original,
+                    "'Fix Loading Screen Wait' leaves respawns alone");
                 return instructions;
             }
         }

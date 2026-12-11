@@ -33,7 +33,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(nameof(ZDO.Load))]
-        private static IEnumerable<CodeInstruction> LoadTranspiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> LoadTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             if (ReadFromDiskDefinition == null) {
                 PatchHelper.WarnOnce($"{Site}: ZDODataHelper.ReadFromDisk was not found, so this fix is inactive.");
                 return instructions;
@@ -62,9 +62,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
 
             if (replaced != ExpectedReads) {
-                PatchHelper.WarnOnce(
-                    $"{Site}: expected {ExpectedReads} data reads with their delegates, found {replaced}, so this fix is " +
-                    "inactive. Another mod has most likely already rewritten the method - if so, nothing is wrong.");
+                PatchHelper.LogStandDown(Site, $"expected {ExpectedReads} data reads with their delegates, found {replaced}", original);
                 return instructions;
             }
 

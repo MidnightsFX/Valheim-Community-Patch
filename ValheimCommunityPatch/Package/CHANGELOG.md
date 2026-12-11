@@ -1,5 +1,14 @@
 # Changelog
 
+**0.50.0**
+```
+- Rugs and carpets lie on the floor instead of hovering above it or having the floor show through (Thanks Krosshair)
+
+Compatibility:
+- Fixes that find another mod already changed the same game code now name that mod in the log instead of warning.
+- The final boss fix steps aside for Star Level System's own copy of it instead of logging a warning.
+```
+
 **0.49.0**
 ```
 - Final boss: Fixed issues that could cause the fight to get permenantly stuck in vanilla.

@@ -29,7 +29,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("OnDestroy")]
-        private static IEnumerable<CodeInstruction> OnDestroyTranspiler(IEnumerable<CodeInstruction> instructions) {
+        private static IEnumerable<CodeInstruction> OnDestroyTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             List<CodeInstruction> codes = PatchHelper.Copy(instructions);
 
             int patched = 0;
@@ -45,10 +45,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
 
             if (patched == 0) {
-                PatchHelper.WarnOnce(
-                    "LiquidVolume.OnDestroy: found no NativeArray.Dispose calls to guard, so this fix is " +
-                    "inactive. Another mod has most likely already rewritten the method - if so, nothing " +
-                    "is wrong.");
+                PatchHelper.LogStandDown("LiquidVolume.OnDestroy", "found no NativeArray.Dispose calls to guard", original);
                 return instructions;
             }
 

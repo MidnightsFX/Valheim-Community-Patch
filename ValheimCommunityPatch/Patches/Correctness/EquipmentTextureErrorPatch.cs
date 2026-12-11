@@ -59,29 +59,29 @@ namespace ValheimCommunityPatch.Patches.Correctness {
 
         // Any count is accepted: each swap stands alone, so a game update that adds or removes a
         // texture slot does not switch the fix off.
-        private static IEnumerable<CodeInstruction> GuardReads(IEnumerable<CodeInstruction> instructions, string method) {
+        private static IEnumerable<CodeInstruction> GuardReads(IEnumerable<CodeInstruction> instructions, string method, MethodBase original) {
             if (Enabled == null || !Enabled.Value) { return instructions; }
 
-            return PatchHelper.ReplaceCalls(instructions, GetTextureMethod, GetTextureIfPresentMethod, "VisEquipment." + method);
+            return PatchHelper.ReplaceCalls(instructions, GetTextureMethod, GetTextureIfPresentMethod, "VisEquipment." + method, patched: original);
         }
 
         // Priority.Last on all three: see ValheimCommunityPatch.ApplyPatches.
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("UpdateBaseModel")]
-        private static IEnumerable<CodeInstruction> UpdateBaseModelTranspiler(IEnumerable<CodeInstruction> instructions) =>
-            GuardReads(instructions, "UpdateBaseModel");
+        private static IEnumerable<CodeInstruction> UpdateBaseModelTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
+            GuardReads(instructions, "UpdateBaseModel", original);
 
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("SetChestEquipped")]
-        private static IEnumerable<CodeInstruction> SetChestEquippedTranspiler(IEnumerable<CodeInstruction> instructions) =>
-            GuardReads(instructions, "SetChestEquipped");
+        private static IEnumerable<CodeInstruction> SetChestEquippedTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
+            GuardReads(instructions, "SetChestEquipped", original);
 
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("SetLegEquipped")]
-        private static IEnumerable<CodeInstruction> SetLegEquippedTranspiler(IEnumerable<CodeInstruction> instructions) =>
-            GuardReads(instructions, "SetLegEquipped");
+        private static IEnumerable<CodeInstruction> SetLegEquippedTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
+            GuardReads(instructions, "SetLegEquipped", original);
     }
 }
