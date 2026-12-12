@@ -1,5 +1,13 @@
 # Changelog
 
+**0.51.0**
+```
+- Picking thistle and other plants no longer adds deaths by birch tree to your stats (Thanks sh0xy)
+- Seeds, Ashlands vines, the Frost Foundry, the oven and boss powers now count under the right stats.
+- The east and west edges of the world are no longer swapped in your stats and achievements.
+- In multiplayer, trees, rocks, hits, kills and cooked food now count for the player who did the work.
+```
+
 **0.50.0**
 ```
 - Rugs and carpets lie on the floor instead of hovering above it or having the floor show through (Thanks Krosshair)

@@ -24,7 +24,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 "Fix Treasure Chest Discovery",
                 true,
                 "Counts each treasure chest once in your stats instead of on every open, and stops chests meant " +
-                "to count nothing, such as the plain meadows chest, from counting a felled birch tree.");
+                "to count nothing, such as the plain meadows chest, from counting as a death by birch tree.");
         }
 
         private static readonly FieldInfo DiscoverStatField =

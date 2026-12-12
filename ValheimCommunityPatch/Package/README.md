@@ -489,6 +489,20 @@ is also what everything stands on, so it runs on every side too.
   too. Ground that rises more than a few centimeters under a rug, as on a slope, still shows through,
   and snow on a floor may cover a rug. Snowy and Ashlands ground, which the game draws raised when
   tessellation is on, keeps the game's rug height.
+- **Fix Miscounted Stats** *(client)* — stops thistle, kale seeds, glow worms, cave crystals, hanging
+  frost cores, the Morkhalla gemstones and the Frost Foundry counting as deaths by birch tree, which also
+  counted towards an achievement. Carrot, onion and turnip seeds count as harvested crops and Ashlands
+  vines as harvested vines instead of as cooking, the oven no longer adds a stat called "None", and
+  choosing a boss power, or using Fader's, counts. False deaths already counted stay in your stats.
+- **Fix East West Exploration** *(client)* — counts the east and west edges of the world under the right
+  names, which the game has swapped, in your stats and the exploration achievements. An edge you have
+  already reached stays under the name the game gave it.
+- **Fix Multiplayer Stat Credit** *(both)* — counts felled trees, chopped logs, mined rocks, hits and
+  kills for the player who did the work. In vanilla they only count for the player whose game owns the
+  area, so in someone else's area they count for nobody. Kills of other players, which vanilla never
+  counts, count too. The player doing the work and the owner both need the mod. Cooked food taken off a
+  cooking station or out of an oven counts for whoever takes it instead of the station's owner, and for
+  that only the owner needs the mod.
 
 The log fixes, Fix Biome Sector Lookup's warning, Fix Equipment Texture Errors and Fix Cloth Wind
 Shelter Errors redirect rather than delete: turn on `EnableDebugMode` and the messages come back.
@@ -700,6 +714,9 @@ The mods involved:
 | Fix Unlock Message Error On Death | FiresFixes | The defect and the approach of holding the summary until respawn |
 | Fix Kall Aspect Phase | MidnightsFX | — |
 | Fix Floating Rugs | Krosshair (wire) | The report, the cause and the first version of the fix ([ValheimWirePatches](https://github.com/Krosshair/WireMods/tree/main/ValheimWirePatches)) |
+| Fix Miscounted Stats | sh0xy | The report and the cause of the false birch deaths ([#37](https://github.com/MidnightsFX/Valheim-Community-Patch/issues/37)) |
+| Fix East West Exploration | MidnightsFX | — |
+| Fix Multiplayer Stat Credit | MidnightsFX | — |
 
 ### Server memory
 
