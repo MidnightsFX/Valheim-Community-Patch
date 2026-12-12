@@ -16,6 +16,8 @@ deploy:
   enabled: true
 
 publish:
+  strata-arcnxs:
+    enabled: true
   thunderstore:
     enabled: true
   nexus:
