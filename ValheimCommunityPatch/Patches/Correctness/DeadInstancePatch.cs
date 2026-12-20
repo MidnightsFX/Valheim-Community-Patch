@@ -1,11 +1,12 @@
 using System.Collections.Generic;
+using System.Linq;
 using HarmonyLib;
 using UnityEngine;
 
 namespace ValheimCommunityPatch.Patches.Correctness {
-    // A ZNetView destroyed outside ZNetScene's removal paths leaves a dead m_instances entry, hanging loading screens.
-    // ZNetView.OnDestroy (via TeardownHooks) and an IsAreaReady postfix unregister the dead entry as an unload would.
-    // A teleport, dungeon exit or respawn next to such an object finishes loading.
+    // A ZDO marked created whose object is dead or gone is never created again, hanging loading screens near it.
+    // ZNetView.OnDestroy (via TeardownHooks) and an IsAreaReady postfix unregister such a ZDO as an unload would.
+    // A teleport, dungeon exit or respawn next to it finishes, and a load still stuck logs what it is waiting for.
     [PatchSide(Side.Both)]
     [ModDisableable]
     [HarmonyPatch(typeof(ZNetScene))]
@@ -19,7 +20,8 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 "Fix Loading Screen Hang",
                 true,
                 "Unregisters networked objects destroyed without the game being told, most often an Infested " +
-                "Mine treasure pile's effect, so loading screens near them no longer wait forever.");
+                "Mine treasure pile's effect, so loading screens near them no longer wait forever, and logs what " +
+                "a loading screen that will not end is waiting for.");
         }
 
         // Only while IsAreaReady keeps answering no; the scan is one lookup and one native
@@ -28,8 +30,17 @@ namespace ValheimCommunityPatch.Patches.Correctness {
 
         private static float _nextScan;
 
+        // Longer than a healthy load takes. The line repeats, so a slow load shows as a changing
+        // answer and a stuck one as the same answer every time.
+        private const float StallLogSeconds = 30f;
+
+        private static Vector2s _waitZone;
+        private static float _lastWait = float.MinValue;
+        private static float _waitStarted;
+        private static float _nextStallLog;
+
         /// <summary>
-        /// Called from TeardownHooks for every destroyed non-ghost ZNetView. Every vanilla removal
+        /// Called from TeardownHooks for every destroyed ZNetView. Every vanilla removal
         /// path has already detached the ZDO by now, so only a view destroyed some other way gets
         /// past the first check. The usual one is vfx_coin_pile_destroyed's child vfx_Place_bed,
         /// which has its own ZNetView and dies with its parent when another player's pick of an
@@ -52,7 +63,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                     "being told; unregistered it.");
             }
 
-            Unregister(scene, zdo, view);
+            Unregister(scene, zdo);
         }
 
         // IsAreaReady counts a dead view as not yet loaded, and Player.UpdateTeleport waits on it
@@ -70,31 +81,106 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             // Vanilla only fills its area list once the zone has passed the load check; before
             // that the answer is the zone, not an object.
             ZoneSystem zoneSystem = ZoneSystem.instance;
-            if (ReferenceEquals(zoneSystem, null) || !zoneSystem.IsZoneLoaded(ZoneSystem.GetZone(point))) { return; }
+            if (ReferenceEquals(zoneSystem, null)) { return; }
 
-            List<ZDO> area = __instance.m_tempCurrentObjects;
+            Vector2s zone = ZoneSystem.GetZone(point);
+            if (zoneSystem.IsZoneLoaded(zone)) { RecoverLost(__instance); }
+
+            // Other mods ask about areas no loading screen is waiting for.
+            if (RunMode.InLoadingScreen()) { LogStall(__instance, zoneSystem, zone, now); }
+        }
+
+        private static void RecoverLost(ZNetScene scene) {
+            List<ZDO> area = scene.m_tempCurrentObjects;
             for (int i = 0; i < area.Count; i++) {
                 ZDO zdo = area[i];
 
                 // An uncreated ZDO is simply still queued; CreateObjects gets to it.
                 if (!zdo.Created) { continue; }
-                if (!__instance.m_instances.TryGetValue(zdo, out ZNetView view) || view) { continue; }
 
-                GameObject prefab = __instance.GetPrefab(zdo.GetPrefab());
+                // With no entry at all it may be one Unregister retired this frame, gone by the next.
+                if (scene.m_instances.TryGetValue(zdo, out ZNetView view)
+                    ? (bool)view
+                    : ZDOMan.instance.m_destroySendList.Contains(zdo.m_uid)) { continue; }
+
                 Logger.LogWarning(
-                    $"Loading was waiting on {(prefab != null ? prefab.name : zdo.GetPrefab().ToString())} " +
-                    $"at {zdo.GetPosition()}, whose object was destroyed without the game being told, " +
-                    "so it would never have finished. Unregistered it.");
+                    $"Loading was waiting on {PrefabName(scene, zdo)} at {zdo.GetPosition()}, whose object was " +
+                    "destroyed without the game being told, so it would never have finished. Unregistered it.");
 
-                Unregister(__instance, zdo, view);
+                Unregister(scene, zdo);
             }
         }
 
-        // ZNetScene.RemoveObjects' sequence for one instance, minus destroying the GameObject,
-        // which is already gone.
-        private static void Unregister(ZNetScene scene, ZDO zdo, ZNetView view) {
-            scene.m_instances.Remove(zdo);
-            if (!ReferenceEquals(view, null) && ReferenceEquals(view.m_zdo, zdo)) { view.m_zdo = null; }
+        private static string PrefabName(ZNetScene scene, ZDO zdo) {
+            GameObject prefab = scene.GetPrefab(zdo.GetPrefab());
+            return prefab != null ? prefab.name : zdo.GetPrefab().ToString();
+        }
+
+        // Nothing in the game limits or logs this wait, so a report of an endless loading screen
+        // would otherwise say nothing about its cause.
+        private static void LogStall(ZNetScene scene, ZoneSystem zoneSystem, Vector2s zone, float now) {
+            // A new world still placing its locations shows its own progress bar; clients never set the flag.
+            if (ZNet.instance.IsServer() && !zoneSystem.LocationsGenerated) { return; }
+
+            // Asked every physics step while waiting, so a gap means a new wait.
+            if (zone != _waitZone || now - _lastWait > 2f * ScanIntervalSeconds) {
+                _waitZone = zone;
+                _waitStarted = now;
+                _nextStallLog = now + StallLogSeconds;
+            }
+
+            _lastWait = now;
+            if (now < _nextStallLog) { return; }
+            _nextStallLog = now + StallLogSeconds;
+
+            Logger.LogWarning(
+                $"Loading zone {zone.x},{zone.y} has taken {now - _waitStarted:0} s so far, waiting for " +
+                $"{WaitingFor(scene, zoneSystem, zone)}.");
+        }
+
+        private static string WaitingFor(ZNetScene scene, ZoneSystem zoneSystem, Vector2s zone) {
+            // No object is created until every zone in the near area has its ground.
+            SimulationDistance distance = zoneSystem.m_simulationDistance;
+            int radius = distance.NearSimulationDistance;
+            int missing = 0;
+            string location = null;
+            for (int y = zone.y - radius; y <= zone.y + radius; y++) {
+                for (int x = zone.x - radius; x <= zone.x + radius; x++) {
+                    Vector2s near = new Vector2s(x, y);
+                    if (zoneSystem.m_zones.ContainsKey(near)) { continue; }
+                    if (!distance.IsClassic && !zoneSystem.ZonesWithinRadius(zone, near, radius)) { continue; }
+
+                    missing++;
+                    if (zoneSystem.m_locationInstances.TryGetValue(near, out ZoneSystem.LocationInstance placed) && !placed.m_placed) {
+                        location = placed.m_location.m_prefabName;
+                    }
+                }
+            }
+
+            if (missing > 0) {
+                return $"the ground of {missing} zone(s)" + (location != null ? $", one of them for {location}" : string.Empty);
+            }
+
+            if (zoneSystem.m_loadingObjectsInZones.TryGetValue(zone, out List<ZDO> loading)) {
+                return $"the rooms of {string.Join(", ", loading.Select(zdo => PrefabName(scene, zdo)))}";
+            }
+
+            List<ZDO> waiting = scene.m_tempCurrentObjects.FindAll(
+                zdo => scene.IsPrefabZDOValid(zdo) && !scene.m_instances.ContainsKey(zdo));
+            return waiting.Count == 0
+                ? "nothing the game itself tracks, so another mod is holding it"
+                : $"{waiting.Count} object(s), the first a {PrefabName(scene, waiting[0])} at {waiting[0].GetPosition()}";
+        }
+
+        /// <summary>
+        /// ZNetScene.RemoveObjects' sequence for one instance, minus destroying the GameObject,
+        /// which is already gone or the caller's to destroy.
+        /// </summary>
+        internal static void Unregister(ZNetScene scene, ZDO zdo) {
+            if (scene.m_instances.TryGetValue(zdo, out ZNetView view)) {
+                scene.m_instances.Remove(zdo);
+                if (!ReferenceEquals(view, null) && ReferenceEquals(view.m_zdo, zdo)) { view.m_zdo = null; }
+            }
 
             // Ours and non-persistent: retired. DestroyZDO only queues it until the next
             // ZDOMan.Update, so Created stays set to keep the scene from rebuilding it for that

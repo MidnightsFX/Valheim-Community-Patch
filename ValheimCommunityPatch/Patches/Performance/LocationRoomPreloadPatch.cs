@@ -29,10 +29,17 @@ namespace ValheimCommunityPatch.Patches.Performance {
         // Answers "not yet" until a first spawn's rooms are in. Proxies still see the location prefab as loaded.
         [HarmonyPostfix]
         private static void Postfix(ZoneSystem __instance, ZoneSystem.ZoneLocation location, bool isFirstSpawn, ref bool __result) {
-            if (ApiSwitch.Off || !isFirstSpawn || location == null) { return; }
+            if (ApiSwitch.Off || location == null) { return; }
 
             ZoneSystem.LocationPrefabLoadData record = Find(__instance, location);
             if (record == null) { return; }
+
+            // A proxy spawns no rooms. Loading ahead for another copy's first spawn would otherwise hold it, and the
+            // loading screen that waits for it, until every room is in, which is never if one cannot load.
+            if (!isFirstSpawn) {
+                __result = __result || record.m_prefab.IsLoaded;
+                return;
+            }
 
             if (!record.m_isFirstSpawn) { Complete(record, location); }
 

@@ -334,6 +334,21 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 $"loading screen: {InLoadingScreen()}.");
         }
 
+        // The index also holds views another mod took out of the scene. Vanilla no longer unloads those, and
+        // their ZDO may have a live object by now: unloading that one as well rebuilt it and removed it again
+        // every pass, so a loading screen next to it never ended. Left in the index, they would be found again
+        // every pass and keep their zone loaded.
+        private static bool DropIfLeftScene(ZNetScene scene, ZNetView view) {
+            ZDO zdo = view.m_zdo;
+
+            // An invalid ZDO was recycled, which changes its hash, so looking it up proves nothing.
+            if (zdo == null || !zdo.IsValid()) { return false; }
+            if (scene.m_instances.TryGetValue(zdo, out ZNetView registered) && ReferenceEquals(registered, view)) { return false; }
+
+            SectorInstanceIndexPatch.Unindex(view);
+            return true;
+        }
+
         // Vanilla's removal sequence per instance. A throw anywhere retries the whole pass through
         // RemoveObjectsNrePatch's guarded earmark sweep.
         private static void Execute(
@@ -351,19 +366,26 @@ namespace ValheimCommunityPatch.Patches.Performance {
             // server, which has no local player and would read as permanently mid-loading-screen.
             if (budget > 0 && !RunMode.IsDedicated && InLoadingScreen()) { budget = 0; }
 
-            int limit = budget > 0 && backlog > budget ? budget : backlog;
+            if (budget <= 0) { budget = int.MaxValue; }
+
+            int unloaded = 0;
 
             try {
-                for (int i = 0; i < limit; i++) {
+                for (int i = 0; i < Removed.Count && unloaded < budget; i++) {
                     ZNetView view = Removed[i];
-                    ZDO zdo = view.m_zdo;
+                    if (DropIfLeftScene(scene, view)) {
+                        backlog--;
+                        continue;
+                    }
 
+                    ZDO zdo = view.m_zdo;
                     view.ResetZDO();
                     UnityEngine.Object.Destroy(view.gameObject);
 
                     if (!zdo.Persistent && zdo.IsOwner()) { ZDOMan.instance.DestroyZDO(zdo); }
 
                     scene.m_instances.Remove(zdo);
+                    unloaded++;
                 }
             } catch (Exception e) {
                 Logger.LogDebug(
@@ -380,9 +402,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
                 byte removedMark = (byte)(earmark + 1);
                 for (int i = 0; i < Removed.Count; i++) {
-                    ZNetView view = Removed[i];
-                    ZDO zdo = ReferenceEquals(view, null) ? null : view.m_zdo;
-                    if (zdo != null) { zdo.m_tempRemoveEarmark = removedMark; }
+                    ZDO zdo = Removed[i].m_zdo;
+                    if (zdo != null && !DropIfLeftScene(scene, Removed[i])) { zdo.m_tempRemoveEarmark = removedMark; }
                 }
 
                 Correctness.RemoveObjectsNrePatch.GuardedSweep(scene, earmark);
@@ -391,7 +412,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             if (timed) {
                 double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - startTicks)
                             * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-                TeardownHooks.NoteUnloadPass(limit, backlog, ms);
+                TeardownHooks.NoteUnloadPass(unloaded, backlog, ms);
             }
         }
 
@@ -425,10 +446,12 @@ namespace ValheimCommunityPatch.Patches.Performance {
             ZNetScene scene, List<ZDO> currentNearObjects, List<ZDO> currentDistantObjects) {
             _verifyActive = true;
             _verifyPasses++;
-            _verifyOurRemovals += Removed.Count;
 
             VerifyIndexSet.Clear();
-            for (int i = 0; i < Removed.Count; i++) { VerifyIndexSet.Add(Removed[i]); }
+            for (int i = 0; i < Removed.Count; i++) {
+                if (!DropIfLeftScene(scene, Removed[i])) { VerifyIndexSet.Add(Removed[i]); }
+            }
+            _verifyOurRemovals += VerifyIndexSet.Count;
 
             if (DiscoverAsVanilla(scene, currentNearObjects, currentDistantObjects)) {
                 int missing = 0;

@@ -17,7 +17,16 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         internal static ConfigEntry<float> MaxDistance;
         internal static ConfigEntry<bool> RequireHit;
 
+        private const string FixName = "Share Boss Defeat Keys";
         private const string RpcName = "VCP_BossKillCredit";
+
+        // Per-player progression mods decide who gets which key, refusing any the server did not grant them, so the
+        // keys this hands out would only be refused and logged.
+        private static readonly TakeoverCheck KeyControl = new TakeoverCheck(
+            typeof(BossKeySharePatch),
+            AccessTools.DeclaredMethod(typeof(Player), nameof(Player.AddUniqueKey), new[] { typeof(string) }),
+            transpilers: true,
+            owners => $"Player keys are controlled by {owners}, so '{FixName}' stands down and that mod decides who gets a boss's defeat key.");
 
         // Hildir's quest bosses are not flagged as bosses; their keys are the ones this exists for.
         private const string HildirBossKeyPrefix = "BossHildir";
@@ -38,7 +47,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             Enabled = ValConfig.BindFixToggle(
                 typeof(BossKeySharePatch),
                 ValConfig.SectionCorrectness,
-                "Share Boss Defeat Keys",
+                FixName,
                 true,
                 "Gives every nearby player credit for a boss kill, not only the player whose game owned the boss.");
 
@@ -94,7 +103,8 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 if (zones != null && !zones.GetGlobalKey(key)) { zones.SetGlobalKey(key); }
             }
 
-            localPlayer.AddUniqueKey(key);
+            // Not checked any earlier: the world key above is restored even when another mod decides player keys.
+            if (!KeyControl.TakenOver) { localPlayer.AddUniqueKey(key); }
         }
 
         // Read before OnDeath runs: it destroys the boss's ZDO, and the hit record and ownership with it.
@@ -105,7 +115,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             if (Enabled == null || !Enabled.Value) { return; }
 
             string key = __instance.m_defeatSetGlobalKey;
-            if (string.IsNullOrEmpty(key)) { return; }
+            if (string.IsNullOrEmpty(key) || KeyControl.TakenOver) { return; }
 
             ZNetView nview = __instance.m_nview;
             if (nview == null || !nview.IsValid()) { return; }

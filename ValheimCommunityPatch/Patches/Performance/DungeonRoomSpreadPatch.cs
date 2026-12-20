@@ -97,7 +97,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         }
 
         private static void SpawnOrQueue(DungeonGenerator gen) {
-            if (!ShouldPace()) {
+            if (!Applies()) {
                 gen.Spawn();
                 return;
             }
@@ -116,10 +116,10 @@ namespace ValheimCommunityPatch.Patches.Performance {
             Jobs.Add(job);
 
             // Nothing thrown here leaves this call: OnRoomLoaded releases right after it, and finds no
-            // job left to wait for.
+            // job left to wait for. Behind a loading screen every room goes at once, as in vanilla.
             bool done;
             try {
-                done = Place(job, budgeted: true);
+                done = Place(job, budgeted: !RunMode.InLoadingScreen());
             } catch (Exception ex) {
                 Jobs.Remove(job);
                 Abandon(job, ex);
@@ -140,11 +140,10 @@ namespace ValheimCommunityPatch.Patches.Performance {
             gen.ReleaseHeldReferences();
         }
 
-        private static bool ShouldPace() {
+        private static bool Applies() {
             int budget = BudgetMs != null ? BudgetMs.Value : 0;
             return budget > 0
                 && ZoneSystem.instance != null
-                && !RunMode.InLoadingScreen()
                 && !ApiSwitch.Off
                 && !LoadedTakeover.TakenOver
                 && !SpawnTakeover.TakenOver

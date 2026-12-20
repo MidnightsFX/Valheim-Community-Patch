@@ -5,9 +5,9 @@ using BepInEx.Configuration;
 using HarmonyLib;
 
 namespace ValheimCommunityPatch.Patches.Performance {
-    // Fix Terrain Builder Throughput: the terrain thread sleeps 10 ms after every build and drops results before use.
-    // Prefixes HeightmapBuilder.BuildThread with the same loop, sleeping only when idle and with a larger ready cap.
-    // Zones get their terrain sooner, and finished terrain is no longer thrown away and built again.
+    // Fix Terrain Builder Throughput: the terrain thread sleeps after every build, drops results and dies on an error.
+    // Prefixes BuildThread with the same loop, sleeping only when idle, with a larger ready cap and errors caught.
+    // Zones get their terrain sooner, and one failed build no longer leaves every later loading screen waiting forever.
     [PatchSide(Side.Both)]
     [ModDisableable]
     [HarmonyPatch(typeof(HeightmapBuilder))]
@@ -71,10 +71,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
                     if (__instance.m_toBuild.Count > 0) { data = PickNext(__instance.m_toBuild); }
                 }
 
-                bool haveWork = data != null;
-                if (haveWork) {
-                    __instance.Build(data);
-
+                if (data != null && TryBuild(__instance, data)) {
                     lock (__instance.m_lock) {
                         __instance.m_toBuild.Remove(data);
                         __instance.m_ready.Add(data);
@@ -84,9 +81,9 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
                     // Outside the lock, so a handler may hand a build back in.
                     RaiseBuildFinished(data);
+                } else {
+                    Thread.Sleep(10);
                 }
-
-                if (!haveWork) { Thread.Sleep(10); }
 
                 lock (__instance.m_lock) { stop = __instance.m_stop; }
 
@@ -100,6 +97,33 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
             _loopRunning = false;
             return false;
+        }
+
+        private const int FailureLogSeconds = 30;
+
+        private static DateTime _nextFailureLog;
+
+        // Vanilla has no catch here, so one throw from a mod's world generation hook ends the thread
+        // for the session. Nothing about it reaches BepInEx's log, which misses errors that end a
+        // thread, and every later teleport to unbuilt ground waits on its loading screen for good.
+        private static bool TryBuild(HeightmapBuilder builder, HeightmapBuilder.HMBuildData data) {
+            try {
+                builder.Build(data);
+                return true;
+            } catch (Exception ex) {
+                // Not requeued: whoever still wants this terrain asks again every frame.
+                lock (builder.m_lock) { builder.m_toBuild.Remove(data); }
+
+                DateTime now = DateTime.UtcNow;
+                if (now >= _nextFailureLog) {
+                    _nextFailureLog = now.AddSeconds(FailureLogSeconds);
+                    Logger.LogError(
+                        $"Building the terrain at {data.m_center} failed and will be tried again. The likely cause is " +
+                        $"a mod named in this trace that changes world generation: {ex}");
+                }
+
+                return false;
+            }
         }
 
         // ---- Mod API: zones built first ----

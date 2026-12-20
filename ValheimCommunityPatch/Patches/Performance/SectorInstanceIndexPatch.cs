@@ -112,16 +112,19 @@ namespace ValheimCommunityPatch.Patches.Performance {
             if (!view.m_distant) { Bump(slot.m_zone, -1); }
         }
 
-        /// <summary>The destroy half, called from TeardownHooks' one ZNetView.OnDestroy postfix.</summary>
-        internal static void OnViewDestroyed(ZNetView view) => IndexRemove(view, view.GetInstanceID());
+        /// <summary>
+        /// Called from TeardownHooks' one ZNetView.OnDestroy postfix, and by ZoneDiffRemovalPatch for a live
+        /// view that another mod took out of the scene.
+        /// </summary>
+        internal static void Unindex(ZNetView view) => IndexRemove(view, view.GetInstanceID());
 
         [HarmonyPostfix]
         [HarmonyPatch("AddInstance")]
         private static void AddInstancePostfix(ZDO zdo, ZNetView nview) {
             if (ReferenceEquals(nview, null)) { return; }
 
-            // Ghost views never enter m_instances (ZNetView.Awake returns before AddInstance), so
-            // they have no business in the index; TeardownHooks relies on this to skip them.
+            // m_ghost says nothing about membership at destroy time: vanilla's ghosts never get here, but
+            // Expand World Data turns registered views into ghosts and unregisters them itself.
             if (nview.m_ghost) { return; }
 
             int id = nview.GetInstanceID();

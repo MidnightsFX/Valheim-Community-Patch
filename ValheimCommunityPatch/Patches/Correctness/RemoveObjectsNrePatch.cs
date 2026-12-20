@@ -123,7 +123,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             }
 
             if (OrphanedKeys.Count > 0) {
-                for (int i = 0; i < OrphanedKeys.Count; i++) { scene.m_instances.Remove(OrphanedKeys[i]); }
+                for (int i = 0; i < OrphanedKeys.Count; i++) { DeadInstancePatch.Unregister(scene, OrphanedKeys[i]); }
 
                 Logger.LogDebug($"Dropped {OrphanedKeys.Count} orphaned scene instance(s).");
                 OrphanedKeys.Clear();

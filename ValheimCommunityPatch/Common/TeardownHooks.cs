@@ -35,15 +35,12 @@ namespace ValheimCommunityPatch {
             [HarmonyPostfix]
             [HarmonyPatch("OnDestroy")]
             private static void OnDestroyPostfix(ZNetView __instance) {
-                if (_statsOn) { _viewDestroys++; }
-
-                // Ghost views (ZoneSystem pre-generation) never enter ZNetScene.m_instances or any registry.
-                if (__instance.m_ghost) {
-                    if (_statsOn) { _ghostDestroys++; }
-                    return;
+                if (_statsOn) {
+                    _viewDestroys++;
+                    if (__instance.m_ghost) { _ghostDestroys++; }
                 }
 
-                SectorInstanceIndexPatch.OnViewDestroyed(__instance);
+                SectorInstanceIndexPatch.Unindex(__instance);
                 Patches.Correctness.DeadInstancePatch.OnViewDestroyed(__instance);
             }
         }

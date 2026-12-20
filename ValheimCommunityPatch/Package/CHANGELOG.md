@@ -1,5 +1,15 @@
 # Changelog
 
+**0.52.0**
+```
+- Mod effects, items and creatures that drew pink on Linux or with Vulkan now draw properly when the game has the shader they need.
+    - If you are interested in testing a similar fix for OSX, please reach out on my discord.
+- Improves compatibility with mods that manipulate key granting from boss kills
+- Teleports no longer hang on the loading screen with mods that manipulate loaded items rapidly
+- An error in world generation or a dungeon room, usually from another mod, no longer leaves teleports stuck on the loading screen.
+- Dungeons and villages are no longer sometimes built with another dungeon's rooms.
+```
+
 **0.51.0**
 ```
 - Picking thistle and other plants no longer adds deaths by birch tree to your stats (Thanks sh0xy)

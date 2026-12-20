@@ -81,7 +81,9 @@ fix under [Credit and sources](#credit-and-sources).
   patches first, instead of regenerating every patch in one frame.
 - **Fix Terrain Builder Throughput** *(both)* — lets the terrain build thread work without pausing
   between builds and keep more finished terrain, so new zones get their ground sooner and finished
-  terrain is not thrown away and built again.
+  terrain is not thrown away and built again. An error while building, usually from a mod that changes
+  world generation, is logged and that piece is tried again. In the game it ends the thread, and every
+  later teleport to ground that is not built yet waits on the loading screen forever.
 - **Fix Zone Collider Stall** *(client)* — bakes the terrain collider of an already-generated zone on a
   background thread instead of the main thread.
 - **Fix Prefab Query Scan** *(both)* — answers mods' "every object of this prefab" queries from an index
@@ -174,7 +176,7 @@ fix under [Credit and sources](#credit-and-sources).
 - **Fix Location Room Preload** *(server)* — loads each location and its dungeon rooms in the background
   as its zone comes within the area generated ahead of players, so travelling no longer leaves ground
   missing while they load. A zone you are about to enter waits at most `Location Load Wait` (default 1
-  s) before loading the rest at once.
+  s) before loading the rest at once. A dungeon room that never loads no longer holds the loading screen.
 - **Fix Background Dungeon Generation** *(server)* — lays out dungeons and camps generated ahead of the
   players with lightweight stand-ins for the room models the game built only to destroy again, with the
   same result. Rooms with terrain colliders are still built in full, and the fix stands down when
@@ -319,7 +321,8 @@ is also what everything stands on, so it runs on every side too.
 - **Share Boss Defeat Keys** *(client)* — gives every nearby player the boss defeat key, not only the
   one whose game owned the boss, even on a vanilla server. With **Boss Defeat Key Requires Hit** (on by
   default) only players in range who hit the boss get it, and the world key needs one of them there. A
-  boss owned by a player without the mod gives vanilla credit.
+  boss owned by a player without the mod gives vanilla credit. Stands down when another mod decides
+  which keys each player gets.
 - **Fix Recipe Amount Crash** *(client)* — stops the crafting panel breaking on a "requires any one of
   these" recipe when you carry none of its ingredients.
 - **Fix Spawner Null Prefabs** *(both)* — drops missing creatures from a spawner's table on load, so one
@@ -366,10 +369,15 @@ is also what everything stands on, so it runs on every side too.
   generation keeps the game's lookup, so land looks the same with or without the fix.
 - **Fix Loading Screen Hang** *(both)* — unregisters a networked object destroyed without the game being
   told, so a dungeon exit, portal trip or respawn next to it finishes loading; vanilla leaves one behind
-  each time another player opens an Infested Mine treasure pile near you.
+  each time another player opens an Infested Mine treasure pile near you. While a loading screen takes
+  longer than 30 seconds, the log says every 30 seconds what it is waiting for.
 - **Fix Equipment Texture Errors** *(client)* — stops the `doesn't have a texture property` errors each
   Deep North Shadow logs when it is created, about eleven per Shadow and several Shadows per village;
   the Shadow looks the same.
+- **Fix Pink Mod Materials** *(client)* — draws a mod's effects, items and creatures properly when the
+  mod ships its own copy of a game shader built for another graphics API, seen as pink on Linux or with
+  Vulkan. Such materials move to the game's own copy of the shader. A shader the game has no copy of
+  stays pink, and the log names it once as a warning: only the mod's author can rebuild it.
 - **Fix Unkillable Creatures** *(both)* — finishes the death of a creature stuck at zero health and
   ignoring every hit, mostly Deep North creatures whose owner changed during their death animation and
   creatures whose death another mod broke. A creature whose health another mod made `NaN` is put back to
@@ -472,6 +480,9 @@ is also what everything stands on, so it runs on every side too.
   generating, removes what it had already placed so the next try generates it once, instead of adding
   another copy of every tree, rock and building to the world ten times a second. The first error is logged
   in full, and an area that fails three times in a row is retried once a minute.
+- **Fix Mixed Up Dungeon Rooms** *(server)* — keeps a dungeon, camp or village from being built with
+  another dungeon's rooms when a second location finishes loading at the same moment. The game shares one
+  room list between them. Places that were already generated keep the rooms they have.
 - **Fix Slow Sleep Skip** *(server)* — makes the skip to morning after sleeping take its usual 12 seconds
   on a server or host running below 50 frames a second, where it took about 20 seconds at 30.
 - **Fix Unlock Message Error On Death** *(client)* — stops an error repeating every frame while you
@@ -679,6 +690,7 @@ The mods involved:
 | Fix Biome Sector Lookup | MidnightsFX | — |
 | Fix Loading Screen Hang | MidnightsFX | — |
 | Fix Equipment Texture Errors | nezuma — ShadowPersonMaterialFix | The defect; that mod swaps the Shadow's shader, this one guards the reads |
+| Fix Pink Mod Materials | MidnightsFX | — |
 | Fix Unkillable Creatures | MidnightsFX | The `NaN` health handling follows StarLevelSystem's |
 | Fix Loading Screen Wait | MidnightsFX | — |
 | Fix Lost Bed Spawn Point | MidnightsFX | — |
@@ -710,6 +722,7 @@ The mods involved:
 | Fix Old Armor Stand Slots | MidnightsFX | — |
 | Fix Armor Stand Poses | MidnightsFX | — |
 | Fix Failed Zone Generation | FiresFixes | The defect and the approach: note what the spawn creates and remove it when it throws |
+| Fix Mixed Up Dungeon Rooms | MidnightsFX | — |
 | Fix Slow Sleep Skip | FiresFixes | The defect and the approach; physics time here instead of real time, so a paused game does not skip |
 | Fix Unlock Message Error On Death | FiresFixes | The defect and the approach of holding the summary until respawn |
 | Fix Kall Aspect Phase | MidnightsFX | — |
@@ -818,6 +831,12 @@ together, and BetterZeeLog's versions of those three take effect.
 
 Known overlap: **Network Performance System** 1.9.1 and later apply the same idle creature fix as Fix
 Idle Creature Sync. When it is installed this mod's version stands down and says so once in the log.
+
+Known overlap: **PersonalProgression** and other per-player progression mods decide which keys each
+player gets and refuse the rest. When another mod can refuse player keys, Share Boss Defeat Keys stands
+down, leaving player keys to that mod, and says so once in the log with *"Player keys are controlled by
+..."*. It still sets the world key when a player who earned it was too far from the boss for its owner's
+game to see.
 
 Known overlap: **IdleBeasts** and **Valheim Performance Overhaul** have their own creature throttles.
 When another mod can skip creature updates or replaces the game's update loops, Fix Creature Crowd
