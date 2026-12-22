@@ -916,11 +916,20 @@ are simply not reached; in each case ValheimOptimized's version applies.
 Known overlap: **HearthBelow** lets players dig into the ground. The dug-out ground exists only in
 HearthBelow's own collision meshes, and the game's terrain data still describes the surface from
 before digging. Fix Grass Ground Raycasts reads that data instead of casting a ray at the ground, so
-before 0.34.1 grass regrew floating over dug-out ground after a hoe or cultivator edit there. Fix
-Static Object Ground Checks replaces the ground check that HearthBelow hooks to stop objects in dug-out
-ground being pushed up out of it. While HearthBelow is installed, both fixes stand down and say so
-once in the log with *"HearthBelow is loaded, so '...' stands down"*. Grass placement and the ground
-check then run as they do in the game, with HearthBelow's changes applied.
+before 0.34.1 grass regrew floating over dug-out ground after a hoe or cultivator edit there. While
+HearthBelow is installed that fix stands down and says so once in the log with *"HearthBelow is loaded,
+so '...' stands down"*. Fix Static Object Ground Checks replaces the ground check that HearthBelow hooks
+to stop objects in dug-out ground being pushed up out of it, so it stands down too, with *"Static object
+ground checks are changed by ..."*. Grass placement and the ground check then run as they do in the
+game, with HearthBelow's changes applied.
+
+Known overlap: **Voxheim** replaces the terrain near each player with its own. It holds trees, rocks and
+pickables still until that terrain has arrived, through the ground check that Fix Static Object Ground
+Checks replaces. Before 0.52.1 that hold never ran beside this mod, so while the dug ground was still
+loading they were pushed up to the original surface. The fix now stands down and says so once with
+*"Static object ground checks are changed by ..."*, as the terrain color, seam, grass and collider fixes
+already did. Voxheim itself covers only two zones around each player, so with Simulation Distance above 2
+the zones past that show the original ground; raise `VoxelizationRadius` in its config to match.
 
 Known overlap: **ValheimPerformanceOptimizations** replaces several of the game's methods outright. It
 reads equipment fields the same way Fix Equipment Visual Refresh does, so that half of the fix leaves

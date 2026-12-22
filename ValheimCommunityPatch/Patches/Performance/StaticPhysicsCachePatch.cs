@@ -14,8 +14,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
         internal static ConfigEntry<bool> UseHeightmapData;
 
-        private static bool _loggedStandDown;
-
         private static readonly FixSwitch ApiSwitch = FixRegistry.SwitchOf(typeof(StaticPhysicsCachePatch));
 
         internal static void BindConfig() {
@@ -28,25 +26,22 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 advanced: true);
         }
 
-        [HarmonyPrepare]
-        private static bool Prepare() {
-            if (!HearthBelowCompat.Loaded) { return true; }
+        // The replacement does the work of both methods itself, so another mod's hooks on them would
+        // never run. Terrain-carving mods use those to hold objects still in dug-out ground.
+        private static TakeoverCheck TakeoverOf(string method) => new TakeoverCheck(
+            typeof(StaticPhysicsCachePatch),
+            AccessTools.DeclaredMethod(typeof(StaticPhysics), method),
+            HookKinds.Any,
+            owners => $"Static object ground checks are changed by {owners}, so '{FixName}' stands down " +
+                      "and the game's ground check runs.");
 
-            if (!_loggedStandDown) {
-                _loggedStandDown = true;
-                Logger.LogInfo(
-                    $"HearthBelow is loaded, so '{FixName}' stands down: HearthBelow keeps objects in " +
-                    "dug-out ground from being pushed up through the game's ground check, which this fix " +
-                    "replaces. The game's ground check runs.");
-            }
-
-            return false;
-        }
+        private static readonly TakeoverCheck FallTakeover = TakeoverOf("CheckFall");
+        private static readonly TakeoverCheck PushTakeover = TakeoverOf("PushUp");
 
         [HarmonyPrefix]
         [HarmonyPatch(nameof(StaticPhysics.SUpdate))]
         private static bool SUpdatePrefix(StaticPhysics __instance, float time, Vector2s referenceZone) {
-            if (ApiSwitch.Off) { return true; }
+            if (ApiSwitch.Off || FallTakeover.TakenOver || PushTakeover.TakenOver) { return true; }
 
             // Vanilla's gate order: falling, ShouldUpdate, active area.
             if (__instance.m_falling || time <= __instance.m_updateTime) { return false; }

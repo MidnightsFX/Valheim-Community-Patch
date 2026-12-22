@@ -1,5 +1,10 @@
 # Changelog
 
+**0.52.1**
+```
+- Fixes terrain jumping with Voxheim or HearthBelow
+```
+
 **0.52.0**
 ```
 - Mod effects, items and creatures that drew pink on Linux or with Vulkan now draw properly when the game has the shader they need.
