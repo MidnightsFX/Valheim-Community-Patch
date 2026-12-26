@@ -1,5 +1,10 @@
 # Changelog
 
+**0.52.2**
+```
+- Fixes endless terrain rebuilds with mods that modify terrain and set differing edge heights (seams may be visible).
+```
+
 **0.52.1**
 ```
 - Fixes terrain jumping with Voxheim or HearthBelow

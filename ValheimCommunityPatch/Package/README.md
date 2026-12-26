@@ -927,9 +927,17 @@ Known overlap: **Voxheim** replaces the terrain near each player with its own. I
 pickables still until that terrain has arrived, through the ground check that Fix Static Object Ground
 Checks replaces. Before 0.52.1 that hold never ran beside this mod, so while the dug ground was still
 loading they were pushed up to the original surface. The fix now stands down and says so once with
-*"Static object ground checks are changed by ..."*, as the terrain color, seam, grass and collider fixes
-already did. Voxheim itself covers only two zones around each player, so with Simulation Distance above 2
-the zones past that show the original ground; raise `VoxelizationRadius` in its config to match.
+*"Static object ground checks are changed by ..."*, as the terrain color, shading seam, grass and collider
+fixes already did. Voxheim itself covers only two zones around each player, so with Simulation Distance
+above 2 the zones past that show the original ground; raise `VoxelizationRadius` in its config to match.
+
+Known overlap: **mods that change the ground's height** (Voxheim is one). Before 0.52.2, where such a mod
+changed the ground on a zone border, Fix Terrain Height Seams took its heights for a crack and had the zones
+on both sides rebuilt every frame without end. Voxheim pauses smelters and holds loose items still around
+ground that is being rebuilt, so smelters there stayed lit but made nothing. The fix now leaves the other
+mod's heights alone and still closes cracks everywhere else. If a mod gives the ground different heights on
+every rebuild, the fix stops matching the zones around it and says so once in the log with *"Another mod
+gives the ground different heights ..."*.
 
 Known overlap: **ValheimPerformanceOptimizations** replaces several of the game's methods outright. It
 reads equipment fields the same way Fix Equipment Visual Refresh does, so that half of the fix leaves
