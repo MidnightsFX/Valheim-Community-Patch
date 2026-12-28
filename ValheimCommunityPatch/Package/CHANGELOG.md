@@ -3,7 +3,6 @@
 **0.53.0**
 ```
 - Fixes rocks, trees, creatures and parts of dungeons being permanently deleted from the world when a host or single player arrived near a new place with burning fires.
-
 - Fixes an error while matching the ground along zone borders that could leave a zone's ground out of date.
 - Killing a boss now always unlocks its progress for the world, even when no player hit it.
 - Fixes ore and fuel going missing when two players fill the same smelter, kiln or fire.
