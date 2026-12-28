@@ -11,12 +11,10 @@ Performance fixes are always on; the config holds only their tuning values and t
 diagnostics. Five change something a server or player may want back, so they can be switched off: Fix
 Idle Creature Sync, Fix Creature Crowd Slowdown, Fix Portal Destination Send Delay and Fix Hourly Server
 Freeze in the server config, and Fix Building Renderer Overhead by each player (Client config, Building
-Render Batching). Fix Jotunn Cache Stutter is off by default; each player turns it on under Client
-config, Build Jotunn Cache While Loading. Correctness
-and terrain fixes each have their own toggle, on by default apart from Repair Saved Rotations. Server
-memory fixes are off by default and opt-in, see [Server memory](#server-memory-opt-in). The
-dedicated-server garbage collector settings moved to a separate plugin, see
-[Server garbage collector](#server-garbage-collector). Config values are admin-only and
+Render Batching). Correctness and terrain fixes each have their own toggle, on by default apart from
+Repair Saved Rotations. Server memory fixes are off by default and opt-in, see [Server
+memory](#server-memory-opt-in). The dedicated-server garbage collector settings moved to a separate
+plugin, see [Server garbage collector](#server-garbage-collector). Config values are admin-only and
 server-synced.
 
 Each fix is tagged with the side it is worth installing on. *(server)* fixes only do something on
@@ -180,15 +178,17 @@ fix under [Credit and sources](#credit-and-sources).
 - **Fix Background Dungeon Generation** *(server)* — lays out dungeons and camps generated ahead of the
   players with lightweight stand-ins for the room models the game built only to destroy again, with the
   same result. Rooms with terrain colliders are still built in full, and the fix stands down when
-  another mod hooks room placement.
+  another mod's hook on room placement can replace it or read the finished room.
 - **Fix Location Model Placeholders** *(client)* — builds location and dungeon room models from a copy
   of the prefab without the chests, trees, creatures and ore the game otherwise clones into them as dead
   copies, which in the Deep North are most of the model. The game's own clone is used until a copy is
-  ready, and whenever another mod hooks location spawning or room placement.
+  ready, and whenever another mod's hook on location spawning or room placement can replace it or read
+  the finished model.
 - **Fix Arriving Location Hitch** *(client)* — when the host reaches a location zone the game has not
   generated yet, generates it in the background first and then loads it a few objects per frame like
   already-generated land, instead of building all of it in one frame; the world and its dungeons come
-  out the same.
+  out the same. From 0.34.0 to 0.52.2 the effects of burning fires left over from this could delete other
+  objects from the world for good; objects already lost do not come back.
 - **Fix Hotbar Key Allocation** *(client)* — checks the hotbar keys with cached key names instead of
   formatting up to sixteen new strings every frame.
 - **Fix Equipment Modifier Allocation** *(client)* — totals your equipment's movement, stamina and heat
@@ -248,11 +248,6 @@ fix under [Credit and sources](#credit-and-sources).
   castle. Pieces stay real pieces, and anything damaged, highlighted, glowing or with moving parts is
   drawn the game's way. On by default; each player can switch it off under Client config, Building
   Render Batching, also while playing.
-- **Fix Jotunn Cache Stutter** *(client, off by default)* — builds Jotunn's lookup of loaded objects on
-  the loading screen as you spawn, so the first location or dungeon from a Jotunn mod such as More World
-  Locations no longer freezes the game for about a third of a second when it loads in play. It moves that
-  cost onto every world load, so each player turns it on under Client config, Build Jotunn Cache While
-  Loading; the log line `Built Jotunn's GameObject cache while loading` gives the cost.
 - **Fix World Load Allocations** *(server)* — reads each saved object's values without building two
   throwaway delegates per kind of value, tens of millions on a large world, so loading a world makes far
   less garbage.
@@ -312,17 +307,17 @@ is also what everything stands on, so it runs on every side too.
   the later one and logging a warning, instead of refusing to load.
 - **Fix Effect Areas** *(both)* — stops fire warmth and wetness checks missing in dense builds, and
   stops a character that died inside an effect area causing an error every physics step.
-- **Fix Fuel And Ore Loss** *(client)* — takes ownership of a smelter, kiln or fireplace before adding
-  fuel or ore, so the item cannot be lost to a dropped network message.
+- **Fix Fuel And Ore Loss** *(client)* — takes over a smelter, kiln or fireplace before adding fuel or
+  ore when it has no owner or its owner has left the game, so the item is not lost. A station whose
+  owner is still playing is left to them.
 - **Refund Rejected Station Items** *(both)* — drops an item back at the player when a smelter, kiln,
   fireplace, cooking station or fermenter rejects it because the station changed owner or filled up
-  after the item left their inventory. Inactive when AutomaticFuel, or Eternal Fire older than 1.1.6, is
-  installed.
+  after the item left their inventory. Inactive when AutomaticFuel is installed.
 - **Share Boss Defeat Keys** *(client)* — gives every nearby player the boss defeat key, not only the
   one whose game owned the boss, even on a vanilla server. With **Boss Defeat Key Requires Hit** (on by
-  default) only players in range who hit the boss get it, and the world key needs one of them there. A
-  boss owned by a player without the mod gives vanilla credit. Stands down when another mod decides
-  which keys each player gets.
+  default) only players in range who hit the boss get it. The world key is set whoever or whatever killed
+  the boss, as in vanilla. A boss owned by a player without the mod gives vanilla credit. Stands down
+  when another mod decides which keys each player gets.
 - **Fix Recipe Amount Crash** *(client)* — stops the crafting panel breaking on a "requires any one of
   these" recipe when you carry none of its ingredients.
 - **Fix Spawner Null Prefabs** *(both)* — drops missing creatures from a spawner's table on load, so one
@@ -374,10 +369,6 @@ is also what everything stands on, so it runs on every side too.
 - **Fix Equipment Texture Errors** *(client)* — stops the `doesn't have a texture property` errors each
   Deep North Shadow logs when it is created, about eleven per Shadow and several Shadows per village;
   the Shadow looks the same.
-- **Fix Pink Mod Materials** *(client)* — draws a mod's effects, items and creatures properly when the
-  mod ships its own copy of a game shader built for another graphics API, seen as pink on Linux or with
-  Vulkan. Such materials move to the game's own copy of the shader. A shader the game has no copy of
-  stays pink, and the log names it once as a warning: only the mod's author can rebuild it.
 - **Fix Unkillable Creatures** *(both)* — finishes the death of a creature stuck at zero health and
   ignoring every hit, mostly Deep North creatures whose owner changed during their death animation and
   creatures whose death another mod broke. A creature whose health another mod made `NaN` is put back to
@@ -618,7 +609,7 @@ The mods involved:
 | Fix Location Spawn Hitch | MidnightsFX | — |
 | Fix Location Room Preload | MidnightsFX | — |
 | Fix Background Dungeon Generation | MidnightsFX | — |
-| Fix Arriving Location Hitch | MidnightsFX | — |
+| Fix Arriving Location Hitch | MidnightsFX | apach008 found the cause and the fix for the objects it deleted ([#39](https://github.com/MidnightsFX/Valheim-Community-Patch/issues/39)) |
 | Fix Location Model Placeholders | MidnightsFX | — |
 | Fix Hotbar Key Allocation | MidnightsFX | — |
 | Fix Equipment Modifier Allocation | MidnightsFX | — |
@@ -639,7 +630,6 @@ The mods involved:
 | Fix Config Watcher Polling | MidnightsFX | — |
 | Fix Grass Build Stall | MidnightsFX | — |
 | Fix Building Renderer Overhead | MidnightsFX | — |
-| Fix Jotunn Cache Stutter | MidnightsFX | — |
 | Fix World Load Allocations | FiresFixes | The defect and the approach of reading without delegates |
 | Fix Field Override Cost | MidnightsFX | — |
 | Fix Repeated Ground Lookups | FiresFixes | The defect and the approach; here the last lookup's biome also keeps every-step lookups, and only movement starts a new one |
@@ -671,8 +661,6 @@ The mods involved:
 | Share Boss Defeat Keys | Zen.ModLib (catalogue) | The defect and approach; rewritten with one globally registered RPC |
 | Fix Recipe Amount Crash | Zen.ModLib (catalogue) | The defect, rewritten |
 | Fix Spawner Null Prefabs | ComfyMods — LetMePlay | The same fix |
-| Require Lit Fire | Zen.ModLib (catalogue) | The defect, rewritten |
-| Fix Run Attack Stamina Drain | Zen.ModLib (catalogue) | The defect; narrowed here to players only |
 | Fix Projectile Rotation Spam | ComfyMods — BetterZeeLog | The same fix |
 | Fix Send Failure Log Spam | ComfyMods — BetterZeeLog | The defect; that mod removes the call, this one redirects it |
 | Fix Container Log Spam | ComfyMods — BetterZeeLog | The defect; that mod removes the calls, this one redirects them |
@@ -690,7 +678,6 @@ The mods involved:
 | Fix Biome Sector Lookup | MidnightsFX | — |
 | Fix Loading Screen Hang | MidnightsFX | — |
 | Fix Equipment Texture Errors | nezuma — ShadowPersonMaterialFix | The defect; that mod swaps the Shadow's shader, this one guards the reads |
-| Fix Pink Mod Materials | MidnightsFX | — |
 | Fix Unkillable Creatures | MidnightsFX | The `NaN` health handling follows StarLevelSystem's |
 | Fix Loading Screen Wait | MidnightsFX | — |
 | Fix Lost Bed Spawn Point | MidnightsFX | — |
@@ -782,10 +769,8 @@ What a one-sided install gets you:
 - **Client only** — every *(client)* and *(both)* fix, for you specifically. The *(server)* fixes are
   installed but inert unless you are the one hosting.
 
-Three caveats for mixed groups:
+Two caveats for mixed groups:
 
-- **Require Lit Fire** and **Fix Run Attack Stamina Drain** are player-visible, so players with and
-  without the mod will see slightly different behavior on the same server.
 - Config values are only synced from the server to clients that have the mod — with a one-sided
   install each machine uses its own config file.
 - Several fixes are applied by rewriting the method rather than wrapping it, and those read their
@@ -835,8 +820,7 @@ Idle Creature Sync. When it is installed this mod's version stands down and says
 Known overlap: **PersonalProgression** and other per-player progression mods decide which keys each
 player gets and refuse the rest. When another mod can refuse player keys, Share Boss Defeat Keys stands
 down, leaving player keys to that mod, and says so once in the log with *"Player keys are controlled by
-..."*. It still sets the world key when a player who earned it was too far from the boss for its owner's
-game to see.
+..."*.
 
 Known overlap: **IdleBeasts** and **Valheim Performance Overhaul** have their own creature throttles.
 When another mod can skip creature updates or replaces the game's update loops, Fix Creature Crowd
@@ -848,12 +832,17 @@ Connection Scan replaces the game's pairing pass, which would skip those rules, 
 whenever another mod patches that pass and says so once in the log with *"Portal pairing is changed
 by ..."*. The game's own pairing then runs with the other mod's rules applied.
 
-Known overlap: **AutomaticFuel**, and **Eternal Fire** older than 1.1.6, add fuel to fires, ovens and
-smelters without taking an item, or send more than the station has room for. Refund Rejected Station
-Items would turn each of those into a free item, so it stands down when either is installed and says
-so once in the log with *"'Refund Rejected Station Items' is disabled because ..."*. Without it,
-items put into fermenters, ovens and cooking stations can be lost in multiplayer, as in vanilla.
-Eternal Fire 1.1.6 and later no longer does this, and the fix stays on beside it.
+Known overlap: **AutomaticFuel** refuels a fire from every player's game near it, so the same log can be
+sent more than once. Refund Rejected Station Items would turn each extra one into a free item, so it
+stands down when AutomaticFuel is installed and says so once in the log with *"'Refund Rejected Station
+Items' is disabled because ..."*. Without it, items put into fermenters, ovens and cooking stations can
+be lost in multiplayer, as in vanilla.
+
+Known overlap: **Eternal Fire** older than 1.1.6 adds fuel without taking an item, which Refund Rejected
+Station Items turns into free items. Update Eternal Fire to use them together.
+
+A mod that returns lost station items itself can take over those refunds through this mod's API (see below), so the item
+does not come back twice.
 
 Known overlap: **Expand World Size** resizes and stretches the game's biome grid along with the world.
 Fix Biome Sector Lookup reads the grid's size and spacing from the game on every lookup, so it follows
@@ -1026,6 +1015,7 @@ It lets a mod:
 - have the ground at a destination built before anything else queued,
 - keep finished ground and hand it back, so returning somewhere does not build it again,
 - pause background zone generation while its loading screen is up,
+- return a lost station item itself, so this mod does not also give it back,
 - check which fixes are running, applied, switched off or standing down,
 - turn off a fix that does the same job as the mod, for the rest of the session, with a warning in the
   log naming that mod.

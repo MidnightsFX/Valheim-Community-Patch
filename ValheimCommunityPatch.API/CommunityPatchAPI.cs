@@ -1,4 +1,4 @@
-// Valheim Community Patch - mod API, file version 1.
+// Valheim Community Patch - mod API, file version 2.
 //
 // Copy this file into your mod as it is, or reference ValheimCommunityPatch.API.dll (merged into
 // your plugin, never shipped loose). It has no compile-time dependency on Valheim Community Patch:
@@ -21,7 +21,7 @@ namespace ValheimCommunityPatch.API {
     /// </summary>
     public static class CommunityPatchAPI {
         /// <summary>The API version this file was written against.</summary>
-        public const int FileApiVersion = 1;
+        public const int FileApiVersion = 2;
 
         /// <summary>Valheim Community Patch's BepInEx GUID, for the soft dependency.</summary>
         public const string PluginGUID = "MidnightsFX.ValheimCommunityPatch";
@@ -49,6 +49,8 @@ namespace ValheimCommunityPatch.API {
             public const string TerrainBuilderThroughput = "HeightmapBuilderThroughputPatch";
             /// <summary>Fix Background Zone Pacing: paces ghost-zone generation, and honours <see cref="SkipGhostZones"/>.</summary>
             public const string BackgroundZonePacing = "ZoneGenPacingPatch";
+            /// <summary>Refund Rejected Station Items: asks the handlers added with <see cref="AddStationRefundHandler"/>.</summary>
+            public const string StationRefund = "StationRefundPatch";
         }
 
         private const string ReceiverTypeName = "ValheimCommunityPatch.APIReceiver";
@@ -72,6 +74,8 @@ namespace ValheimCommunityPatch.API {
         private static readonly Func<bool> getSkipGhostZones;
         private static readonly Action<bool> setSkipGhostZones;
         private static readonly Func<bool> isSkipGhostZonesSupported;
+        private static readonly Action<Func<ZNetView, long, bool>> addStationRefundHandler;
+        private static readonly Action<Func<ZNetView, long, bool>> removeStationRefundHandler;
 
         /// <summary>
         /// True when Valheim Community Patch is installed. Decided the first time any member of
@@ -108,6 +112,8 @@ namespace ValheimCommunityPatch.API {
             getSkipGhostZones = Bind<Func<bool>>("GetSkipGhostZones");
             setSkipGhostZones = Bind<Action<bool>>("SetSkipGhostZones");
             isSkipGhostZonesSupported = Bind<Func<bool>>("IsSkipGhostZonesSupported");
+            addStationRefundHandler = Bind<Action<Func<ZNetView, long, bool>>>("AddStationRefundHandler");
+            removeStationRefundHandler = Bind<Action<Func<ZNetView, long, bool>>>("RemoveStationRefundHandler");
         }
 
         private static Type FindReceiver() {
@@ -287,6 +293,40 @@ namespace ValheimCommunityPatch.API {
         /// <summary>True when <see cref="SkipGhostZones"/> takes effect. When false, patch ZoneSystem.CreateGhostZones yourself.</summary>
         public static bool SkipGhostZonesSupported {
             get { return isSkipGhostZonesSupported != null && isSkipGhostZonesSupported(); }
+        }
+
+        // ---- Station Refunds ----
+
+        /// <summary>
+        /// Lets a mod that returns lost station items itself take over a refund, so the player does
+        /// not get the item twice. Asked when fuel or an item sent to a smelter, fireplace, cooking
+        /// station or fermenter reaches a game that no longer owns the station, just before the
+        /// refund. Return true when your mod gives this item back, and Valheim Community Patch will
+        /// not; return false for any station or sender your mod does not cover, or the item is lost.
+        /// Refunds by the station's current owner (it is full, or does not take the item) are not
+        /// asked about.
+        /// It is asked in the game the message reached, not the sender's, so your mod has to be
+        /// installed there and know that the sender runs it too. The first handler to return true
+        /// wins, and one that throws is removed. Main thread.
+        /// </summary>
+        /// <param name="handler">
+        /// Given the station's ZNetView and the sender's peer id (ZNetPeer.m_uid, and the owner of
+        /// that player's ZDO).
+        /// </param>
+        /// <returns>
+        /// True when the handler was added. False when the mod is not installed or is older than
+        /// this member; an older one refunds without asking.
+        /// </returns>
+        public static bool AddStationRefundHandler(Func<ZNetView, long, bool> handler) {
+            if (addStationRefundHandler == null || handler == null) { return false; }
+
+            addStationRefundHandler(handler);
+            return true;
+        }
+
+        /// <summary>Removes a handler added with <see cref="AddStationRefundHandler"/>.</summary>
+        public static void RemoveStationRefundHandler(Func<ZNetView, long, bool> handler) {
+            if (removeStationRefundHandler != null) { removeStationRefundHandler(handler); }
         }
     }
 }

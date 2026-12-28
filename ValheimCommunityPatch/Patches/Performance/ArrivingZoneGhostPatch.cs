@@ -1,3 +1,4 @@
+using System;
 using System.Diagnostics;
 using HarmonyLib;
 using UnityEngine;
@@ -8,7 +9,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
     // Its objects, location model and dungeon rooms then arrive a few per frame, within the location and room budgets.
     [PatchSide(Side.Client)]
     [ModDisableable]
-    [HarmonyPatch(typeof(ZoneSystem), "PokeLocalZone")]
+    [HarmonyPatch]
     internal static class ArrivingZoneGhostPatch {
         private const string FixName = "Fix Arriving Location Hitch";
 
@@ -31,7 +32,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
         // Priority.Last: see ValheimCommunityPatch.ApplyPatches.
         [HarmonyPrefix]
         [HarmonyPriority(Priority.Last)]
-        private static bool Prefix(ZoneSystem __instance, Vector2s zoneID, ref bool __result, bool __runOriginal) {
+        [HarmonyPatch(typeof(ZoneSystem), "PokeLocalZone")]
+        private static bool PokeLocalZonePrefix(ZoneSystem __instance, Vector2s zoneID, ref bool __result, bool __runOriginal) {
             if (!__runOriginal || ApiSwitch.Off || !GenerateFirst(__instance, zoneID, out string location)) { return true; }
 
             // Fails, as the full spawn would, while the terrain or the location prefab is still
@@ -52,6 +54,19 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 Logger.LogDebug($"{FixName}: zone {zoneID.x},{zoneID.y} with {location} generated in the background; it loads next tick.");
             }
 
+            return false;
+        }
+
+        // A fire plays its fuel effects in Awake, also in a ghost zone, whose cleanup does not know of
+        // them. Near the player the scene then makes a second object on the same ZDO, and whichever
+        // ends last deletes the unrelated object that got the recycled ZDO, for good (issue #39).
+        // Not behind ApiSwitch: vanilla's own ghost ring leaves the same effects.
+        [HarmonyPrefix]
+        [HarmonyPatch(typeof(EffectList), nameof(EffectList.Create))]
+        private static bool EffectCreatePrefix(ref GameObject[] __result) {
+            if (!ZNetView.m_ghostInit) { return true; }
+
+            __result = Array.Empty<GameObject>();
             return false;
         }
 

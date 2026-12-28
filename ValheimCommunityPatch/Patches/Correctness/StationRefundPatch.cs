@@ -1,9 +1,10 @@
-using System.Collections.Generic;
+using System;
 using System.Reflection;
-using BepInEx;
 using BepInEx.Bootstrap;
 using HarmonyLib;
 using UnityEngine;
+using Object = UnityEngine.Object;
+using Random = UnityEngine.Random;
 
 namespace ValheimCommunityPatch.Patches.Correctness {
     // A station feed RPC that arrives after an owner change or once full is dropped, destroying the item already taken.
@@ -17,15 +18,8 @@ namespace ValheimCommunityPatch.Patches.Correctness {
 
         private const string FixName = "Refund Rejected Station Items";
 
-        // Also named by the plugin's soft dependencies, which load these first so Prepare can see them.
-        internal const string EternalFireGuid = "digitalroot.mods.eternalfire";
+        // Also named by the plugin's soft dependency, which loads it first so Prepare can see it.
         internal const string AutomaticFuelGuid = "TastyChickenLegs.AutomaticFuel";
-
-        private static readonly string[] UnpaidFeederGuids = { EternalFireGuid, AutomaticFuelGuid };
-
-        // The first Eternal Fire release that no longer sends a feed message of its own.
-        // System.Version: the game declares a global Version class of its own.
-        private static readonly System.Version EternalFirePaidVersion = new System.Version(1, 1, 6);
 
         private static bool _loggedStandDown;
 
@@ -47,6 +41,12 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         // station reaches every peer, and one refund each would duplicate the item.
         private static long _target;
 
+        private static Func<ZNetView, long, bool> _handlers;
+
+        internal static void AddHandler(Func<ZNetView, long, bool> handler) => _handlers += handler;
+
+        internal static void RemoveHandler(Func<ZNetView, long, bool> handler) => _handlers -= handler;
+
         internal static void BindConfig() {
             Enabled = ValConfig.BindFixToggle(
                 typeof(StationRefundPatch),
@@ -54,44 +54,21 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 FixName,
                 true,
                 "Drops an item back at the player when a smelter, kiln, fireplace, cooking station or " +
-                "fermenter rejects it on arrival, instead of destroying it; inactive with AutomaticFuel or " +
-                "Eternal Fire older than 1.1.6.");
+                "fermenter rejects it on arrival, instead of destroying it; inactive with AutomaticFuel.");
         }
 
-        // AutomaticFuel and Eternal Fire before 1.1.6 send these messages without taking an item, or
-        // send more than the station has room for, so a refund would be an item made from nothing.
-        // Eternal Fire 1.1.6 sends none: an eternal station reports full fuel instead.
+        // AutomaticFuel refuels a fire from every game near it. Each game sends its own message for the same log,
+        // and the fire has room for only one, so refunding the others would create items from nothing.
         [HarmonyPrepare]
         private static bool Prepare() {
-            List<string> found = new List<string>();
-            bool oldEternalFire = false;
-            foreach (string guid in UnpaidFeederGuids) {
-                if (!Chainloader.PluginInfos.TryGetValue(guid, out PluginInfo info)) { continue; }
-
-                string name = info?.Metadata?.Name ?? guid;
-                if (guid == EternalFireGuid) {
-                    // An unreadable version is treated as an old one, which is the safe failure.
-                    System.Version version = info?.Metadata?.Version;
-                    if (version != null && version >= EternalFirePaidVersion) { continue; }
-
-                    oldEternalFire = true;
-                    if (version != null) { name += $" {version}"; }
-                }
-
-                found.Add(name);
-            }
-
-            if (found.Count == 0) { return true; }
+            if (!Chainloader.PluginInfos.ContainsKey(AutomaticFuelGuid)) { return true; }
 
             if (!_loggedStandDown) {
                 _loggedStandDown = true;
-                bool one = found.Count == 1;
                 Logger.LogWarning(
-                    $"'{FixName}' is disabled because {string.Join(" and ", found)} {(one ? "is" : "are")} " +
-                    $"loaded. {(one ? "It adds" : "They add")} fuel to stations without taking an item, so " +
-                    "refunding would create items from nothing. Item loss when using fermenters, ovens and " +
-                    "cooking stations is likely in multiplayer." +
-                    (oldEternalFire ? $" Eternal Fire {EternalFirePaidVersion} and later no longer does this." : ""));
+                    $"'{FixName}' is disabled because AutomaticFuel is loaded. It can feed a fire the same item " +
+                    "more than once, so refunding would create items from nothing. Item loss when using " +
+                    "fermenters, ovens and cooking stations is likely in multiplayer.");
             }
 
             return false;
@@ -127,7 +104,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             string why = !nview.IsOwner() ? NotOwner : !__instance.IsItemAllowed(name) ? NotAccepted : null;
             if (why == null) { return true; }
 
-            Refund(__instance, Prefab(name), cheated, sender, why);
+            Refund(__instance, nview, Prefab(name), cheated, sender, why);
             return false;
         }
 
@@ -137,7 +114,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             ZNetView nview = __instance.m_nview;
             if (!Armed(nview) || nview.IsOwner()) { return true; }
 
-            Refund(__instance, Prefab(__instance.m_fuelItem), false, sender, NotOwner);
+            Refund(__instance, nview, Prefab(__instance.m_fuelItem), false, sender, NotOwner);
             return false;
         }
 
@@ -152,7 +129,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 : null;
             if (why == null) { return true; }
 
-            Refund(__instance, Prefab(__instance.m_fuelItem), false, sender, why);
+            Refund(__instance, nview, Prefab(__instance.m_fuelItem), false, sender, why);
             return false;
         }
 
@@ -168,7 +145,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             string why = !__instance.IsItemAllowed(itemName) ? NotAccepted : __instance.GetFreeSlot() == -1 ? Full : null;
             if (why == null) { return true; }
 
-            Refund(__instance, Prefab(itemName), cheated, sender, why);
+            Refund(__instance, nview, Prefab(itemName), cheated, sender, why);
             return false;
         }
 
@@ -178,7 +155,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             ZNetView nview = __instance.m_nview;
             if (!Armed(nview) || nview.IsOwner()) { return true; }
 
-            Refund(__instance, Prefab(__instance.m_fuelItem), false, sender, NotOwner);
+            Refund(__instance, nview, Prefab(__instance.m_fuelItem), false, sender, NotOwner);
             return false;
         }
 
@@ -194,7 +171,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 : null;
             if (why == null) { return true; }
 
-            Refund(__instance, Prefab(nameHash), cheated, sender, why);
+            Refund(__instance, nview, Prefab(nameHash), cheated, sender, why);
             return false;
         }
 
@@ -208,9 +185,16 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         /// Spawns one <paramref name="prefab"/> for the sender, the way a destroyed station drops its
         /// contents: at the sender's feet when their character is loaded here, else beside the station.
         /// </summary>
-        private static void Refund(MonoBehaviour station, GameObject prefab, bool cheated, long sender, string why) {
+        private static void Refund(MonoBehaviour station, ZNetView nview, GameObject prefab, bool cheated, long sender, string why) {
             if (prefab == null || prefab.GetComponent<ItemDrop>() == null) {
                 Logger.LogDebug($"{FixName}: {station.name} rejected an item because {why}, but no item prefab matches it, so nothing was refunded.");
+                return;
+            }
+
+            // Decided by ownership, not by why: a cooking station has no owner check, so one that has
+            // changed owner can still reject the item here as full.
+            if (!nview.IsOwner() && ReturnedByAnotherMod(nview, sender)) {
+                Logger.LogDebug($"{FixName}: {station.name} rejected {prefab.name} from peer {sender} because {why}; another mod returns it.");
                 return;
             }
 
@@ -226,6 +210,24 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             Logger.LogDebug(
                 $"{FixName}: {station.name} rejected {prefab.name} from peer {sender} because {why}; " +
                 (player != null ? "dropped it at their feet." : "dropped it beside the station."));
+        }
+
+        // A handler that throws is dropped and the item refunded, so another mod's bug costs no items.
+        private static bool ReturnedByAnotherMod(ZNetView station, long sender) {
+            if (_handlers == null) { return false; }
+
+            foreach (Func<ZNetView, long, bool> handler in _handlers.GetInvocationList()) {
+                try {
+                    if (handler(station, sender)) { return true; }
+                } catch (Exception ex) {
+                    RemoveHandler(handler);
+                    Logger.LogError(
+                        $"A station refund handler from {handler.Method.DeclaringType?.Assembly.GetName().Name} " +
+                        $"threw and has been removed: {ex}");
+                }
+            }
+
+            return false;
         }
 
         // The routed RPC sender id is the sender's session id, which is also the owner of its player ZDO.

@@ -36,7 +36,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static readonly TakeoverCheck Takeover = new TakeoverCheck(
             typeof(GhostDungeonStandInPatch),
             PlaceRoomTarget,
-            HookKinds.Any,
+            HookKinds.BoolPrefixes | HookKinds.Postfixes | HookKinds.Transpilers,
             owners => $"Dungeon room placement is hooked by {owners}, which may read the room models, so " +
                       $"'{FixName}' stands down and builds them.");
 
@@ -45,7 +45,9 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
         private static readonly FixSwitch ApiSwitch = FixRegistry.SwitchOf(typeof(GhostDungeonStandInPatch));
 
+        // Priority.Last: another mod's prefix can change the mode through a ref argument.
         [HarmonyPrefix]
+        [HarmonyPriority(Priority.Last)]
         private static void Prefix(ZoneSystem.SpawnMode mode, out bool __state) {
             __state = mode == ZoneSystem.SpawnMode.Ghost;
             if (__state) { _ghostDepth++; }

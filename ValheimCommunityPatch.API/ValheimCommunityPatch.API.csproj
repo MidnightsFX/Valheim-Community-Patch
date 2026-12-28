@@ -14,8 +14,8 @@
     <RootNamespace>ValheimCommunityPatch.API</RootNamespace>
     <AssemblyName>ValheimCommunityPatch.API</AssemblyName>
     <!-- Kept equal to FileApiVersion in CommunityPatchAPI.cs. -->
-    <Version>1.0.0</Version>
-    <!-- Without this the SDK appends the commit to the informational version (1.0.0+<sha>),
+    <Version>2.0.0</Version>
+    <!-- Without this the SDK appends the commit to the informational version (2.0.0+<sha>),
          and mod-tools refuses to package a binary whose version is not exactly <Version>. -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Deterministic>true</Deterministic>

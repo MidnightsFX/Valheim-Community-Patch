@@ -1,5 +1,19 @@
 # Changelog
 
+**0.53.0**
+```
+- Fixes rocks, trees, creatures and parts of dungeons being permanently deleted from the world when a host or single player arrived near a new place with burning fires.
+
+- Fixes an error while matching the ground along zone borders that could leave a zone's ground out of date.
+- Killing a boss now always unlocks its progress for the world, even when no player hit it.
+- Fixes ore and fuel going missing when two players fill the same smelter, kiln or fire.
+    - API support to disable this for other mods that have implemented their own version of it.
+- Faster dungeon loading and generation now stays on beside mods that only watch dungeon rooms being placed.
+- Moved fixes which are not directly performance or correctness related to Community Patch Extras
+    - The optional fix for the freeze when the first Jotunn mod location loads moved to Community Patch Extras.
+    - Shaderfixes for items and creatures drawing pink on Linux or with Vulkan moved to Community Patch Extras.
+```
+
 **0.52.2**
 ```
 - Fixes endless terrain rebuilds with mods that modify terrain and set differing edge heights (seams may be visible).

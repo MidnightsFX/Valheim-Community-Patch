@@ -5,8 +5,8 @@
 Valheim Community Patch (VCP) changes a lot of the same game code that performance and loading mods
 change. Without this API, a mod that finds VCP patching a method it wants usually turns its own
 feature off. The API lets it work through VCP instead: queue terrain first, reuse finished terrain,
-pause background zone generation, ask which of VCP's fixes are running, and turn off a fix that does
-the same job as the mod.
+pause background zone generation, take over the return of a lost station item, ask which of VCP's
+fixes are running, and turn off a fix that does the same job as the mod.
 
 The API is one file, `CommunityPatchAPI.cs`. It finds VCP at runtime by reflection, so your mod does
 not need VCP to build or to run. When VCP is not installed, or is too old to have a member, that
@@ -17,7 +17,7 @@ member does nothing and returns a default.
 Either:
 
 - **Copy** [`CommunityPatchAPI.cs`](CommunityPatchAPI.cs) into your project as it is. It compiles
-  with C# 7.3 and references only `assembly_valheim` and `assembly_utils`
+  with C# 7.3 and references only `assembly_valheim`, `assembly_utils` and `UnityEngine.CoreModule`
 - **Or reference** `ValheimCommunityPatch.API.dll`, built from the same file and attached to each
   [API release](https://github.com/MidnightsFX/Valheim-Community-Patch/releases?q=ValheimCommunityPatch.API),
   and merge it into your plugin (ILRepack or similar). Do not ship it as a separate file in `plugins`:
@@ -117,6 +117,8 @@ Some fixes work together, so turning one off does not always hand a method strai
   `TerrainBuildLoopActive` reads false from then on. To run a loop of your own, turn the fix off in
   your `Awake`: the thread starts with the main menu, and a `BuildThread` patch only reaches a thread
   started after it.
+- `ArrivingZoneGhostPatch` stops generating arriving zones in the background, but still keeps effects from
+  being created in ghost zones, where they would later delete other objects.
 - `PaintOnlyRebuildPatch` keeps its height check on terrain rebuilds, which only ever adds a full
   rebuild the game needed.
 
@@ -127,7 +129,6 @@ These cannot be turned off while the game runs, and `CanDisableFix` returns fals
 | `ChebyshevDistanceAllocPatch`, `CollisionContactsAllocPatch`, `HotbarKeyAllocPatch`, `ZdoReadLookupPatch`, `ZdoLoadDelegatePatch` | They rewrite the game's code as it starts, with no switch inside, and give exactly the game's own results, only without its allocations or repeated lookups. There is nothing to hand back. |
 | `LiquidVolumeLeakPatch` | Rewrites the game's code as it starts, and only stops an error when a tar pit unloads. |
 | `ObjectDbNonItemPatch` | Acts once, when the item list is built; the entries it removed stay removed until the game restarts. Switch it off in the config and restart instead. |
-| `UnsupportedShaderPatch` | Moves materials onto the game's own shaders as the game loads; they stay moved until the game restarts. Switch it off in the config and restart instead. |
 | `WorldGenTimingStats`, `ZdoMemoryStats` | Diagnostics rather than fixes: off unless the admin turns them on, and they change nothing in the game. |
 
 ### Terrain build queue
@@ -202,6 +203,33 @@ the session. It affects every peer's ghost ring, not just the host's. It takes e
 `SkipGhostZonesSupported` is true; when it is false, patch `ZoneSystem.CreateGhostZones` yourself.
 Main thread.
 
+### Station refunds
+
+The game takes fuel or an item from the player, then sends it to the machine that owns the station. If
+the station has changed owner by the time it arrives, the game drops it. VCP's `StationRefundPatch`
+gives it back, so beside a mod that also returns lost items the player gets it twice. With a handler,
+your mod takes over the refunds it covers:
+
+```csharp
+// Once, in Awake:
+bool asked = CommunityPatchAPI.AddStationRefundHandler((station, sender) =>
+    station.GetComponentInChildren<Smelter>() != null && SenderRunsMyMod(sender));
+```
+
+- Return true when your mod gives this item back. Return false for any station or sender it does not
+  cover: if you answer true and do not return the item, it is lost.
+- It is asked in the game the message reached, which is not the sender's. Your mod has to be installed
+  on every machine that can own a station, a dedicated server included, and has to know which senders
+  run it. `sender` is the peer id (`ZNetPeer.m_uid`).
+- It is asked only when that game no longer owns the station. A refund by the station's owner, because
+  it is full or does not take the item, always stays with VCP.
+- With several handlers, the first to return true wins. One that throws is removed and logged, and VCP
+  refunds the item.
+- `AddStationRefundHandler` returns false when VCP is missing or older than 0.53.0. An older VCP refunds
+  without asking.
+- Nothing is asked while the fix is not running; check with
+  `IsFixActive(CommunityPatchAPI.FixIds.StationRefund)`. Main thread.
+
 ## Versioning
 
 - `FileApiVersion` is the version of your copy of the file. `ReceiverApiVersion` is the installed
@@ -214,6 +242,7 @@ Main thread.
 | API version | VCP version | Added |
 |---|---|---|
 | 1 | 0.35.0 | Fix status, turning fixes off, terrain build queue (priority zones, finished-build event, submit), `SkipGhostZones` |
+| 2 | 0.53.0 | Station refund handlers |
 
 ## For VCP contributors
 

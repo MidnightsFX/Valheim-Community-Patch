@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Reflection;
 using BepInEx;
 using BepInEx.Bootstrap;
+using ValheimCommunityPatch.Patches.Correctness;
 using ValheimCommunityPatch.Patches.Performance;
 
 #pragma warning disable IDE0130
@@ -24,7 +25,7 @@ namespace ValheimCommunityPatch {
     /// </remarks>
     public static class APIReceiver {
         /// <summary>Raised by one with every member added.</summary>
-        internal const int ApiVersion = 1;
+        internal const int ApiVersion = 2;
 
         public static int GetApiVersion() => ApiVersion;
 
@@ -72,6 +73,14 @@ namespace ValheimCommunityPatch {
         public static void SetSkipGhostZones(bool skip) => ZoneGenPacingPatch.SkipGhostZones = skip;
 
         public static bool IsSkipGhostZonesSupported() => ZoneGenPacingPatch.SkipGhostZonesSupported;
+
+        // ---- Station refunds (Refund Rejected Station Items) ----
+
+        public static void AddStationRefundHandler(Func<ZNetView, long, bool> handler) =>
+            StationRefundPatch.AddHandler(handler);
+
+        public static void RemoveStationRefundHandler(Func<ZNetView, long, bool> handler) =>
+            StationRefundPatch.RemoveHandler(handler);
 
         // ---- Callers ----
 

@@ -13,7 +13,6 @@ namespace ValheimCommunityPatch
     [BepInDependency(Jotunn.Main.ModGuid)]
     // All dependencies here are required to support automatically disabling fixes that would conflict.
     [BepInDependency(Patches.Performance.CreatureSyncDeadbandPatch.NpsGuid, BepInDependency.DependencyFlags.SoftDependency)]
-    [BepInDependency(Patches.Correctness.StationRefundPatch.EternalFireGuid, BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(Patches.Correctness.StationRefundPatch.AutomaticFuelGuid, BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(HearthBelowCompat.Guid, BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(Patches.Correctness.RareDropPityPatch.SaveYourLuckGuid, BepInDependency.DependencyFlags.SoftDependency)]
@@ -24,7 +23,7 @@ namespace ValheimCommunityPatch
     {
         public const string PluginGUID = "MidnightsFX.ValheimCommunityPatch";
         public const string PluginName = "ValheimCommunityPatch";
-        public const string PluginVersion = "0.52.2";
+        public const string PluginVersion = "0.53.0";
 
         internal static ManualLogSource Log;
 

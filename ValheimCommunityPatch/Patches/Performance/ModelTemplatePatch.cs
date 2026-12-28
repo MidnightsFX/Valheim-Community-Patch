@@ -53,7 +53,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             typeof(ModelTemplatePatch),
             AccessTools.Method(typeof(DungeonGenerator), "PlaceRoom",
                 new[] { typeof(DungeonDB.RoomData), typeof(Vector3), typeof(Quaternion), typeof(RoomConnection), typeof(ZoneSystem.SpawnMode) }),
-            HookKinds.Any,
+            HookKinds.BoolPrefixes | HookKinds.Postfixes | HookKinds.Transpilers,
             owners => $"Dungeon room placement is hooked by {owners}, which may read the room models, so " +
                       $"'{FixName}' stands down for rooms and the game clones them whole.");
 

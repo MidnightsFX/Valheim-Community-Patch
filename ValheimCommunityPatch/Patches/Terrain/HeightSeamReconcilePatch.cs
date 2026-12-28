@@ -238,7 +238,8 @@ namespace ValheimCommunityPatch.Patches.Terrain {
             for (int dz = -1; dz <= 1; dz++) {
                 for (int dx = -1; dx <= 1; dx++) {
                     if (dx == 0 && dz == 0) { continue; }
-                    Heightmap other = neighbours[(dz + 1) * 3 + dx + 1];
+                    int k = (dz + 1) * 3 + dx + 1;
+                    Heightmap other = neighbours[k];
                     if (ReferenceEquals(other, null) || other.m_doLateUpdate == 0 || HasRef(InPass, other)) { continue; }
 
                     // The shared vertices: a row or column along an edge, the one corner vertex diagonally.
@@ -259,6 +260,9 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                     } finally {
                         s_level--;
                     }
+
+                    // Its saved compiler is not spawned, so that rebuild was of unedited ground and dropped its record.
+                    if (!Borders.ContainsKey(other.GetInstanceID())) { neighbours[k] = null; }
                 }
             }
         }
