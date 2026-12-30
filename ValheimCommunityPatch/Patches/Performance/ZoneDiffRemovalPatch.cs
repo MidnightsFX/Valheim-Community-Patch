@@ -170,7 +170,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             // ZDOMan.FindSectorObjects gates each ring zone on ZoneSystem.ZonesWithinRadius, which
             // is a disc, not a box - except on the classic distance, whose loops take the whole
             // square. That test compares world distance against (radius + 0.5 or 0.8) zone sizes,
-            // and ZoneSystem.GetZonePos lays zone centres on a 64 m grid, so it reduces exactly to
+            // and ZoneSystem.GetZonePos lays zone centers on a 64 m grid, so it reduces exactly to
             // a comparison of zone deltas against these radii. The scale factor is 1 in vanilla
             // and keeps the reduction exact if anything ever changes the zone size.
             float zoneScale = ZoneSystem.instance.m_zoneSize / 64f;
@@ -302,13 +302,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             return owners.Count > 0 ? string.Join(", ", owners) : "none found";
         }
 
-        // ZNetScene.InLoadingScreen is private and trivial; replicated because this runs on every
-        // pass. Client-side meaning only; see the IsDedicated guard at its call site.
-        private static bool InLoadingScreen() =>
-            Player.m_localPlayer == null || Player.m_localPlayer.IsTeleporting();
-
-        // ---- storm forensics -------------------------------------------------------------------
-
         // Reported only while the destroy-storm instrument is on: a pass this large is the
         // loaded set leaving the ring at once, and these fields say what moved it.
         private const int StormReportThreshold = 500;
@@ -327,11 +320,11 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
             Logger.LogInfo(
                 $"Destroy storm: unload pass discovered {count} object(s) at once. " +
-                $"Ring centre zone ({center.x},{center.y}), moved {moved} zone(s) since the last " +
+                $"Ring center zone ({center.x},{center.y}), moved {moved} zone(s) since the last " +
                 $"pass; near ring {near}, full ring {full}; " +
                 $"{SectorInstanceIndexPatch.ByZone.Count} zone(s) hold instances, " +
                 $"{scene.m_instances.Count} instance(s) loaded; " +
-                $"loading screen: {InLoadingScreen()}.");
+                $"loading screen: {RunMode.InLoadingScreen()}.");
         }
 
         // The index also holds views another mod took out of the scene. Vanilla no longer unloads those, and
@@ -364,7 +357,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             // Vanilla raises its create budget during a loading screen for the same reason this
             // drops its cap: a hitch nobody can see is not worth deferring. Not on a dedicated
             // server, which has no local player and would read as permanently mid-loading-screen.
-            if (budget > 0 && !RunMode.IsDedicated && InLoadingScreen()) { budget = 0; }
+            if (budget > 0 && !RunMode.IsDedicated && RunMode.InLoadingScreen()) { budget = 0; }
 
             if (budget <= 0) { budget = int.MaxValue; }
 

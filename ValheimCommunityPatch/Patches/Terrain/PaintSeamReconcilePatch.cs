@@ -22,8 +22,8 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                 "instead of stopping in a hard straight line.");
         }
 
-        // Neighbour textures touched during one pass, uploaded once at the end.
-        private static readonly List<Heightmap> DirtyNeighbours = new List<Heightmap>();
+        // Neighbor textures touched during one pass, uploaded once at the end.
+        private static readonly List<Heightmap> DirtyNeighbors = new List<Heightmap>();
 
         // The up-to-four zones that meet at a corner.
         private static readonly Corner[] CornerBuffer = new Corner[4];
@@ -50,14 +50,14 @@ namespace ValheimCommunityPatch.Patches.Terrain {
             float zoneSize = width * __instance.m_scale;
             bool changed = false;
 
-            DirtyNeighbours.Clear();
+            DirtyNeighbors.Clear();
 
             // All four edges: reconciling is idempotent, and covering every direction means a
             // zone repairs its seams even when only one side ever regenerates.
-            changed |= ReconcileEdge(__instance, FindNeighbour(__instance, zoneSize, 0f), Edge.East, width);
-            changed |= ReconcileEdge(__instance, FindNeighbour(__instance, -zoneSize, 0f), Edge.West, width);
-            changed |= ReconcileEdge(__instance, FindNeighbour(__instance, 0f, zoneSize), Edge.North, width);
-            changed |= ReconcileEdge(__instance, FindNeighbour(__instance, 0f, -zoneSize), Edge.South, width);
+            changed |= ReconcileEdge(__instance, FindNeighbor(__instance, zoneSize, 0f), Edge.East, width);
+            changed |= ReconcileEdge(__instance, FindNeighbor(__instance, -zoneSize, 0f), Edge.West, width);
+            changed |= ReconcileEdge(__instance, FindNeighbor(__instance, 0f, zoneSize), Edge.North, width);
+            changed |= ReconcileEdge(__instance, FindNeighbor(__instance, 0f, -zoneSize), Edge.South, width);
 
             changed |= ReconcileCorner(__instance, zoneSize, true, true, width);
             changed |= ReconcileCorner(__instance, zoneSize, true, false, width);
@@ -66,11 +66,11 @@ namespace ValheimCommunityPatch.Patches.Terrain {
 
             if (changed) { __instance.m_paintMask.Apply(); }
 
-            for (int i = 0; i < DirtyNeighbours.Count; i++) {
-                DirtyNeighbours[i].m_paintMask.Apply();
+            for (int i = 0; i < DirtyNeighbors.Count; i++) {
+                DirtyNeighbors[i].m_paintMask.Apply();
             }
 
-            DirtyNeighbours.Clear();
+            DirtyNeighbors.Clear();
         }
 
         private enum Edge { East, West, North, South }
@@ -147,9 +147,9 @@ namespace ValheimCommunityPatch.Patches.Terrain {
 
             int count = 0;
             count = AddCorner(count, ours, width, highX, highZ);
-            count = AddCorner(count, FindNeighbour(ours, dx, 0f), width, !highX, highZ);
-            count = AddCorner(count, FindNeighbour(ours, 0f, dz), width, highX, !highZ);
-            count = AddCorner(count, FindNeighbour(ours, dx, dz), width, !highX, !highZ);
+            count = AddCorner(count, FindNeighbor(ours, dx, 0f), width, !highX, highZ);
+            count = AddCorner(count, FindNeighbor(ours, 0f, dz), width, highX, !highZ);
+            count = AddCorner(count, FindNeighbor(ours, dx, dz), width, !highX, !highZ);
 
             if (count < 2) { return false; }
 
@@ -222,18 +222,18 @@ namespace ValheimCommunityPatch.Patches.Terrain {
             merged.r == current.r && merged.g == current.g && merged.b == current.b;
 
         private static void MarkDirty(Heightmap hmap) {
-            if (!DirtyNeighbours.Contains(hmap)) { DirtyNeighbours.Add(hmap); }
+            if (!DirtyNeighbors.Contains(hmap)) { DirtyNeighbors.Add(hmap); }
         }
 
         // Zone heightmaps are exactly zoneSize apart, so offsetting by that lands on the
-        // neighbour's centre.
-        private static Heightmap FindNeighbour(Heightmap hmap, float dx, float dz) {
-            Heightmap neighbour = Heightmap.FindHeightmap(hmap.transform.position + new Vector3(dx, 0f, dz));
+        // neighbor's center.
+        private static Heightmap FindNeighbor(Heightmap hmap, float dx, float dz) {
+            Heightmap neighbor = Heightmap.FindHeightmap(hmap.transform.position + new Vector3(dx, 0f, dz));
 
-            if (neighbour == null || neighbour == hmap || neighbour.IsDistantLod) { return null; }
-            if (neighbour.m_width != hmap.m_width || neighbour.m_scale != hmap.m_scale) { return null; }
+            if (neighbor == null || neighbor == hmap || neighbor.IsDistantLod) { return null; }
+            if (neighbor.m_width != hmap.m_width || neighbor.m_scale != hmap.m_scale) { return null; }
 
-            return neighbour;
+            return neighbor;
         }
     }
 }

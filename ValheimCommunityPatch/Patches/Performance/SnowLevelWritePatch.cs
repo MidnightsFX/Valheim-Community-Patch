@@ -6,9 +6,9 @@ using HarmonyLib;
 using UnityEngine;
 
 namespace ValheimCommunityPatch.Patches.Performance {
-    // Fix Repeated Snow Updates: WearNTear.UpdateSnowVisual hands each snowy piece's snow level to MaterialMan on every wear visit, which re-applies all its material values to every renderer though the level rarely changes.
-    // Transpiles UpdateSnowVisual to skip that MaterialMan.SetValue when the piece's material values already hold the same level.
-    // Snowy bases stop re-sending every piece's material values to its renderers each wear sweep, on clients and servers alike.
+    // Fix Repeated Snow Updates: UpdateSnowVisual sets a piece's snow level every visit, re-applying all its materials.
+    // Transpiles WearNTear.UpdateSnowVisual to skip the MaterialMan.SetValue when the level is unchanged.
+    // Snowy bases stop re-sending every piece's material values to its renderers each wear sweep.
     [PatchSide(Side.Both)]
     [ModDisableable]
     [HarmonyPatch(typeof(WearNTear))]

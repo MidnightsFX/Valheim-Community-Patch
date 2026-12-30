@@ -338,7 +338,7 @@ namespace ValheimCommunityPatch {
     /// placed from them.
     /// </summary>
     internal sealed class GrassPatchJob {
-        // ---- inputs, read-only once queued ----
+        // Inputs, read-only once queued.
         internal Vector2Int PatchId;
         internal Vector3 Center;
         internal float Size;
@@ -352,7 +352,7 @@ namespace ValheimCommunityPatch {
         internal Vector2s[] Zones;
         internal GrassTerrain[] Terrain;
 
-        // ---- outputs, written by the worker, read once Done ----
+        // Outputs, written by the worker and read once Done.
         // Per clutter type, its blades as the slice [Start, Start + Count) of Matrices. Only
         // instanced types are placed here: the main thread builds a patch the game's way when it
         // would spawn other clutter, whose objects can draw from UnityEngine.Random as they wake.
@@ -361,9 +361,9 @@ namespace ValheimCommunityPatch {
         internal Matrix4x4[] Matrices = new Matrix4x4[0];
         internal Exception Error;
         internal volatile bool Done;
-        internal volatile bool Cancelled;
+        internal volatile bool Canceled;
 
-        // ---- main thread only ----
+        // Main thread only.
         internal object Patch;
         // With verification on: the game's own build of the patch, made when the terrain was copied,
         // as each grass object's blades in order.
@@ -425,7 +425,7 @@ namespace ValheimCommunityPatch {
             for (int i = 0; i < types; i++) {
                 GrassClutterSpec clutter = Clutter[i];
                 Start[i] = matrices.Count;
-                if (Cancelled) { return; }
+                if (Canceled) { return; }
                 if (!clutter.Enabled || !clutter.Instanced || (PatchBiomes & clutter.Biome) == 0) { continue; }
 
                 UnityRandom random = new UnityRandom(PatchId.x * (PatchId.y * 1374) + i * 9321);

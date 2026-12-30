@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace ValheimCommunityPatch.Patches.Terrain {
     // Each zone keeps its own copy of a shared border, and once one side misses edits the ground cracks along the seam.
-    // A Heightmap.ApplyModifiers postfix sets border vertices to the mean of the loaded neighbours' built borders.
+    // A Heightmap.ApplyModifiers postfix sets border vertices to the mean of the loaded neighbors' built borders.
     // Zone borders meet at one height with no crack, while edits and the saved terrain stay exactly vanilla's.
     [PatchSide(Side.Both)]
     [ModDisableable]
@@ -36,7 +36,7 @@ namespace ValheimCommunityPatch.Patches.Terrain {
         private const float RebuildTolerance = 0.001f;
 
         // Rebuilds in a row asked for here that may change a zone's own built border before it stops asking its
-        // neighbours. Such a rebuild has nothing new to build, so the border only moves when another mod's heights
+        // neighbors. Such a rebuild has nothing new to build, so the border only moves when another mod's heights
         // differ on every rebuild, or now and then when an edit lands in the same frame.
         private const int MaxUnsteadyRebuilds = 3;
 
@@ -60,10 +60,10 @@ namespace ValheimCommunityPatch.Patches.Terrain {
         private static int[] s_slotOfVertex;
         private static int[] s_vertexOfSlot;
 
-        // The loaded neighbours with a recorded border of the zone being reconciled, indexed (dz + 1) * 3 + (dx + 1),
-        // their borders, and the ones to poke: one set per pass level, since a pass can rebuild a neighbour from
+        // The loaded neighbors with a recorded border of the zone being reconciled, indexed (dz + 1) * 3 + (dx + 1),
+        // their borders, and the ones to poke: one set per pass level, since a pass can rebuild a neighbor from
         // inside itself (RebuildQueuedAcrossSeam).
-        private static readonly Heightmap[][] NeighbourAt = { new Heightmap[9], new Heightmap[9] };
+        private static readonly Heightmap[][] NeighborAt = { new Heightmap[9], new Heightmap[9] };
         private static readonly Border[][] BordersAt = { new Border[9], new Border[9] };
         private static readonly List<Heightmap>[] ToRebuildAt = { new List<Heightmap>(), new List<Heightmap>() };
         private static int s_level;
@@ -80,7 +80,7 @@ namespace ValheimCommunityPatch.Patches.Terrain {
         [HarmonyPatch(typeof(Heightmap), "ApplyModifiers")]
         private static void ApplyModifiersPostfix(Heightmap __instance) {
             if (Enabled == null || !Enabled.Value) { return; }
-            if (__instance.IsDistantLod || s_level >= NeighbourAt.Length) { return; }
+            if (__instance.IsDistantLod || s_level >= NeighborAt.Length) { return; }
 
             List<float> heights = __instance.m_heights;
             int width = __instance.m_width;
@@ -92,7 +92,7 @@ namespace ValheimCommunityPatch.Patches.Terrain {
 
             int id = __instance.GetInstanceID();
             // Unedited ground until its saved compiler spawns and rebuilds it; counting this build rebuilt every
-            // neighbour twice per zone load.
+            // neighbor twice per zone load.
             if (TerrainComp.FindTerrainCompiler(__instance.transform.position) == null &&
                 TerrainCompDuplicatePatch.FindSavedCompilers(__instance, null)) {
                 Borders.Remove(id);
@@ -118,19 +118,19 @@ namespace ValheimCommunityPatch.Patches.Terrain {
             border.Unsteady = hadBorder && moved && border.Asked ? border.Unsteady + 1 : 0;
             border.Asked = false;
 
-            Heightmap[] neighbours = NeighbourAt[s_level];
+            Heightmap[] neighbors = NeighborAt[s_level];
             Border[] borders = BordersAt[s_level];
             List<Heightmap> toRebuild = ToRebuildAt[s_level];
             InPass.Add(__instance);
             try {
-                if (FindNeighbours(__instance, neighbours, borders)) {
-                    if (hadBorder && s_level == 0) { RebuildQueuedAcrossSeam(__instance, built, neighbours); }
-                    Reconcile(__instance, border, neighbours, borders, toRebuild);
+                if (FindNeighbors(__instance, neighbors, borders)) {
+                    if (hadBorder && s_level == 0) { RebuildQueuedAcrossSeam(__instance, built, neighbors); }
+                    Reconcile(__instance, border, neighbors, borders, toRebuild);
                 }
                 for (int s = 0; s < slots; s++) { border.Left[s] = heights[s_vertexOfSlot[s]]; }
             } finally {
                 RemoveRef(InPass, __instance);
-                Array.Clear(neighbours, 0, neighbours.Length);
+                Array.Clear(neighbors, 0, neighbors.Length);
                 Array.Clear(borders, 0, borders.Length);
                 toRebuild.Clear();
             }
@@ -153,12 +153,12 @@ namespace ValheimCommunityPatch.Patches.Terrain {
             }
         }
 
-        // Sets this zone's shared border vertices to the mean, and pokes each neighbour last left at another value.
-        // What the neighbour holds now is no guide: Voxheim, or any mod that writes heights after this fix, never
+        // Sets this zone's shared border vertices to the mean, and pokes each neighbor last left at another value.
+        // What the neighbor holds now is no guide: Voxheim, or any mod that writes heights after this fix, never
         // holds the mean, and the two zones rebuilt each other every frame.
-        // The mean counts every loaded neighbour, queued to rebuild or not: one that depended on which were queued
+        // The mean counts every loaded neighbor, queued to rebuild or not: one that depended on which were queued
         // differed from zone to zone, and in edited towns the zones rebuilt each other hundreds of times a minute.
-        private static void Reconcile(Heightmap hmap, Border border, Heightmap[] neighbours, Border[] borders, List<Heightmap> toRebuild) {
+        private static void Reconcile(Heightmap hmap, Border border, Heightmap[] neighbors, Border[] borders, List<Heightmap> toRebuild) {
             float[] built = border.Built;
             List<float> heights = hmap.m_heights;
             int width = hmap.m_width;
@@ -180,7 +180,7 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                         float h = own;
                         if (dx != 0 || dz != 0) {
                             int k = (dz + 1) * 3 + dx + 1;
-                            if (ReferenceEquals(neighbours[k], null)) { continue; }
+                            if (ReferenceEquals(neighbors[k], null)) { continue; }
                             h = borders[k].Built[s_slotOfVertex[(y - dz * width) * pitch + x - dx * width]];
                         }
                         sum += h;
@@ -192,7 +192,7 @@ namespace ValheimCommunityPatch.Patches.Terrain {
 
                 if (count == 1) { continue; }
 
-                // Copies that agree keep the built value exactly; the neighbours may still draw an older mean.
+                // Copies that agree keep the built value exactly; the neighbors may still draw an older mean.
                 float mean = min == max ? own : sum / count;
                 heights[v] = mean;
 
@@ -200,7 +200,7 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                     for (int dx = x == 0 ? -1 : 0; dx <= (x == width ? 1 : 0); dx++) {
                         if (dx == 0 && dz == 0) { continue; }
                         int k = (dz + 1) * 3 + dx + 1;
-                        Heightmap other = neighbours[k];
+                        Heightmap other = neighbors[k];
                         if (ReferenceEquals(other, null) || HasRef(toRebuild, other) || HasRef(InPass, other)) { continue; }
                         // Its own pass takes this same mean. A paint-only request keeps the meshes, so that one is poked
                         // to make it full.
@@ -227,11 +227,11 @@ namespace ValheimCommunityPatch.Patches.Terrain {
             }
         }
 
-        // Rebuilds now each queued neighbour across an edge where this zone's own border just changed, so its record
+        // Rebuilds now each queued neighbor across an edge where this zone's own border just changed, so its record
         // is current when the mean is taken and both draw the new mean this frame. Without it an edit across a seam
         // drew a mean of the new and the old heights for a frame. Regenerate clears the queued rebuild, so it does
         // not run twice.
-        private static void RebuildQueuedAcrossSeam(Heightmap hmap, float[] built, Heightmap[] neighbours) {
+        private static void RebuildQueuedAcrossSeam(Heightmap hmap, float[] built, Heightmap[] neighbors) {
             int width = hmap.m_width;
             int pitch = width + 1;
 
@@ -239,7 +239,7 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                 for (int dx = -1; dx <= 1; dx++) {
                     if (dx == 0 && dz == 0) { continue; }
                     int k = (dz + 1) * 3 + dx + 1;
-                    Heightmap other = neighbours[k];
+                    Heightmap other = neighbors[k];
                     if (ReferenceEquals(other, null) || other.m_doLateUpdate == 0 || HasRef(InPass, other)) { continue; }
 
                     // The shared vertices: a row or column along an edge, the one corner vertex diagonally.
@@ -262,7 +262,7 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                     }
 
                     // Its saved compiler is not spawned, so that rebuild was of unedited ground and dropped its record.
-                    if (!Borders.ContainsKey(other.GetInstanceID())) { neighbours[k] = null; }
+                    if (!Borders.ContainsKey(other.GetInstanceID())) { neighbors[k] = null; }
                 }
             }
         }
@@ -313,19 +313,19 @@ namespace ValheimCommunityPatch.Patches.Terrain {
             internal readonly List<int> Moved = new List<int>();
         }
 
-        // Fills neighbours (and their recorded borders) with the loaded zone heightmaps touching this one that have
+        // Fills neighbors (and their recorded borders) with the loaded zone heightmaps touching this one that have
         // a recorded border. False when there are none.
-        private static bool FindNeighbours(Heightmap hmap, Heightmap[] neighbours, Border[] borders) {
+        private static bool FindNeighbors(Heightmap hmap, Heightmap[] neighbors, Border[] borders) {
             float size = hmap.m_width * hmap.m_scale;
-            Vector3 centre = hmap.transform.position;
+            Vector3 center = hmap.transform.position;
             bool any = false;
             for (int dz = -1; dz <= 1; dz++) {
                 for (int dx = -1; dx <= 1; dx++) {
                     if (dx == 0 && dz == 0) { continue; }
-                    Heightmap other = Neighbour(hmap, centre, size, dx, dz, out Border theirs);
+                    Heightmap other = Neighbor(hmap, center, size, dx, dz, out Border theirs);
                     if (ReferenceEquals(other, null)) { continue; }
                     int k = (dz + 1) * 3 + dx + 1;
-                    neighbours[k] = other;
+                    neighbors[k] = other;
                     borders[k] = theirs;
                     any = true;
                 }
@@ -334,14 +334,14 @@ namespace ValheimCommunityPatch.Patches.Terrain {
         }
 
         // The loaded zone heightmap of the same size at this offset in zones, when it has a recorded border.
-        private static Heightmap Neighbour(Heightmap hmap, Vector3 centre, float size, int dx, int dz, out Border theirs) {
+        private static Heightmap Neighbor(Heightmap hmap, Vector3 center, float size, int dx, int dz, out Border theirs) {
             theirs = null;
-            Heightmap other = Heightmap.FindHeightmap(centre + new Vector3(dx * size, 0f, dz * size));
+            Heightmap other = Heightmap.FindHeightmap(center + new Vector3(dx * size, 0f, dz * size));
             if (other == null || ReferenceEquals(other, hmap) || other.IsDistantLod) { return null; }
             if (other.m_width != hmap.m_width || other.m_scale != hmap.m_scale) { return null; }
 
-            // Zone heightmaps sit on the grid; anything else is not a neighbour that shares vertices.
-            Vector3 offset = other.transform.position - centre;
+            // Zone heightmaps sit on the grid; anything else is not a neighbor that shares vertices.
+            Vector3 offset = other.transform.position - center;
             if (Mathf.Abs(offset.x - dx * size) > 0.01f || Mathf.Abs(offset.z - dz * size) > 0.01f) { return null; }
 
             if (!Borders.TryGetValue(other.GetInstanceID(), out theirs)) { return null; }

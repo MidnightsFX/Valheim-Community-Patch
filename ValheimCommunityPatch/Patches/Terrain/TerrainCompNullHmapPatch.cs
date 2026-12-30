@@ -56,8 +56,8 @@ namespace ValheimCommunityPatch.Patches.Terrain {
             comp.m_hmap = hmap;
 
             try {
-                // Only a never-initialised compiler needs the deduplication and RPC registration;
-                // one that is initialised is just re-attaching a heightmap after a zone reload.
+                // Only a never-initialized compiler needs the deduplication and RPC registration;
+                // one that is initialized is just re-attaching a heightmap after a zone reload.
                 if (!comp.m_initialized) {
                     // Before Initialize: FindTerrainCompiler matches on m_size, still 0 here, so
                     // it cannot return this compiler and can only return a real rival.

@@ -30,7 +30,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
         // Wall-clock rather than every Nth pass, so SceneIdleSkipPatch's 1 Hz hygiene pass is always due.
         // Stands down while ZoneDiffRemovalPatch is engaged: its prefix runs below this one and must see
-        // every pass. RemoveObjectsNrePatch honours this decision through __runOriginal.
+        // every pass. RemoveObjectsNrePatch honors this decision through __runOriginal.
         [HarmonyPrefix]
         [HarmonyPriority(Priority.High)]
         [HarmonyPatch("RemoveObjects")]

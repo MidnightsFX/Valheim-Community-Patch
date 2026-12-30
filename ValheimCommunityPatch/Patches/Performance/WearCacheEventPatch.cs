@@ -64,9 +64,9 @@ namespace ValheimCommunityPatch.Patches.Performance {
             return false;
         }
 
-        // Unconditional: a piece that subscribed to the event instead is not in the registry, and vanilla serves it.
         /// <summary>The destroy half, called from TeardownHooks' one WearNTear.OnDestroy postfix.</summary>
         internal static void OnPieceDestroyed(WearNTear piece, int pieceId) {
+            // Whatever the switch says: a piece that subscribed to the event instead is not in the registry.
             Heightmap hmap = piece.m_connectedHeightMap;
             if (ReferenceEquals(hmap, null)) { return; }
 

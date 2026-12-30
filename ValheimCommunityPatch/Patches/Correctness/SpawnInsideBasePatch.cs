@@ -45,7 +45,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         private static readonly HashSet<Vector2s> HeldZones = new HashSet<Vector2s>();
         private static readonly Dictionary<Vector2s, float> ArrivingZones = new Dictionary<Vector2s, float>();
         private static readonly List<Vector2s> ArrivingScratch = new List<Vector2s>();
-        private static Vector2s s_trackedCentre;
+        private static Vector2s s_trackedCenter;
         private static bool s_trackedAny;
         private static float s_lastNewObject;
 
@@ -116,20 +116,20 @@ namespace ValheimCommunityPatch.Patches.Correctness {
 
         private static bool IsZoneNear(Vector2s zone) {
             SimulationDistance distance = ZNet.instance.GetSyncedSimulationDistance();
-            Vector2s centre = ZoneSystem.GetZone(ZNet.instance.GetReferencePosition());
+            Vector2s center = ZoneSystem.GetZone(ZNet.instance.GetReferencePosition());
             int near = distance.NearSimulationDistance;
-            if (distance.IsClassic) { return Mathf.Abs(zone.x - centre.x) <= near && Mathf.Abs(zone.y - centre.y) <= near; }
-            return ZoneSystem.instance.ZonesWithinRadius(centre, zone, near);
+            if (distance.IsClassic) { return Mathf.Abs(zone.x - center.x) <= near && Mathf.Abs(zone.y - center.y) <= near; }
+            return ZoneSystem.instance.ZonesWithinRadius(center, zone, near);
         }
 
         private static void TrackNearZones() {
-            Vector2s centre = ZoneSystem.GetZone(ZNet.instance.GetReferencePosition());
-            if (!s_trackedAny || centre.x != s_trackedCentre.x || centre.y != s_trackedCentre.y) {
-                s_trackedCentre = centre;
+            Vector2s center = ZoneSystem.GetZone(ZNet.instance.GetReferencePosition());
+            if (!s_trackedAny || center.x != s_trackedCenter.x || center.y != s_trackedCenter.y) {
+                s_trackedCenter = center;
                 s_trackedAny = true;
                 int near = ZNet.instance.GetSyncedSimulationDistance().NearSimulationDistance;
-                for (int y = centre.y - near; y <= centre.y + near; y++) {
-                    for (int x = centre.x - near; x <= centre.x + near; x++) {
+                for (int y = center.y - near; y <= center.y + near; y++) {
+                    for (int x = center.x - near; x <= center.x + near; x++) {
                         var zone = new Vector2s(x, y);
                         if (!HeldZones.Contains(zone) && !ArrivingZones.ContainsKey(zone) && IsZoneNear(zone)) { ArrivingZones[zone] = Time.time; }
                     }
@@ -165,9 +165,9 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             EffectArea.IsPointInsideArea(point, EffectArea.Type.PlayerBase, BaseNearbyRadius) != null;
 
         private static bool IsInside(in BaseArea area, ZDO zdo, Vector3 point) {
-            Vector3 centre = zdo.GetPosition() + zdo.GetRotation() * area.Offset;
-            float y = Mathf.Clamp(point.y, centre.y - area.HalfSegment, centre.y + area.HalfSegment);
-            float dx = point.x - centre.x, dy = point.y - y, dz = point.z - centre.z;
+            Vector3 center = zdo.GetPosition() + zdo.GetRotation() * area.Offset;
+            float y = Mathf.Clamp(point.y, center.y - area.HalfSegment, center.y + area.HalfSegment);
+            float dx = point.x - center.x, dy = point.y - y, dz = point.z - center.z;
             return dx * dx + dy * dy + dz * dz <= area.Radius * area.Radius;
         }
 

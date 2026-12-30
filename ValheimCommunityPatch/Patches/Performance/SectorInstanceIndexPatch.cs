@@ -58,7 +58,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static long _verifyDivergences;
         private static int _comparisonsSinceReport;
 
-        // ---- index maintenance (unconditional) -----------------------------------------------
+        // Runs even while the fix is switched off, so the index is right when it is back on.
 
         // Everything outside the +/-256 zone grid is filed under index 0, which maps back to
         // zone (-256,-256). Both the add and the move go through here so a ZDO that leaves the
@@ -169,8 +169,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 Slots.Clear();
             }
         }
-
-        // ---- the read ------------------------------------------------------------------------
 
         [HarmonyPrefix]
         [HarmonyPatch("HaveInstanceInSector")]

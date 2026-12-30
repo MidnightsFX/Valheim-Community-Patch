@@ -2,9 +2,9 @@ using System.Collections.Generic;
 using HarmonyLib;
 
 namespace ValheimCommunityPatch.Patches.Correctness {
-    // All dungeon generators share one room list, and loading a room can finish another location's load, which refills it mid-dungeon.
-    // Prefixes DungeonGenerator.GetAvailableRoomPrefabs to give that lookup a list of its own, and finalizes it to put the shared one back.
-    // A dungeon is built from its own rooms, and no longer releases rooms that another location is still waiting for.
+    // Dungeon generators share one room list, which another location's load can refill in the middle of a dungeon.
+    // Prefixes and finalizes DungeonGenerator.GetAvailableRoomPrefabs to give each lookup a list of its own.
+    // A dungeon is built from its own rooms, and no longer releases rooms another location is waiting for.
     [PatchSide(Side.Server)]
     [ModDisableable]
     [HarmonyPatch(typeof(DungeonGenerator), nameof(DungeonGenerator.GetAvailableRoomPrefabs))]

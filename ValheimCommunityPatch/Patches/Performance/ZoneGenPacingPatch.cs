@@ -14,6 +14,9 @@ namespace ValheimCommunityPatch.Patches.Performance {
         internal static ConfigEntry<int> BudgetMs;
         internal static ConfigEntry<int> CooldownTicks;
 
+        // How far past the frame rate cap's own frame time a frame must run to count as slow.
+        private const float OverCap = 1.25f;
+
         // After this many consecutive skipped ticks, generate regardless.
         private const int MaxConsecutiveSkips = 4;
 
@@ -41,7 +44,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             set => _skipGhostZones = value;
         }
 
-        /// <summary>True when the CreateGhostZones prefix that honours SkipGhostZones is attached.</summary>
+        /// <summary>True when the CreateGhostZones prefix that honors SkipGhostZones is attached.</summary>
         internal static bool SkipGhostZonesSupported =>
             PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(ZoneSystem), "CreateGhostZones"), typeof(ZoneGenPacingPatch));
 
@@ -50,8 +53,9 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 ValConfig.SectionPerformance,
                 "Zone Generation Frame Budget",
                 30,
-                "Milliseconds: background zone generation waits a tick after a frame longer than this, and a " +
-                "generation that takes longer arms the cooldown. Lower spreads generation out more.",
+                "Milliseconds: background zone generation waits a tick after a frame longer than this (and longer " +
+                "than the frame rate cap allows for), and a generation that takes longer arms the cooldown. " +
+                "Lower spreads generation out more.",
                 advanced: true,
                 valMin: 10,
                 valMax: 100);
@@ -90,7 +94,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
                 float previousFrameMs = Time.unscaledDeltaTime * 1000f;
                 int budget = BudgetMs != null ? BudgetMs.Value : 30;
-                bool wantSkip = previousFrameMs > budget || _cooldownRemaining > 0;
+                bool wantSkip = previousFrameMs > SlowFrameMs(budget) || _cooldownRemaining > 0;
 
                 if (wantSkip && _consecutiveSkips < MaxConsecutiveSkips) {
                     _skipThisFrame = true;
@@ -110,6 +114,13 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
             __state = Stopwatch.GetTimestamp();
             return true;
+        }
+
+        // The game holds a dedicated server at 30 FPS, so its frames are never shorter than 33 ms: a
+        // budget below the cap's frame time would count every healthy frame as slow.
+        private static float SlowFrameMs(int budget) {
+            int cap = Application.targetFrameRate;
+            return cap > 0 ? Mathf.Max(budget, OverCap * 1000f / cap) : budget;
         }
 
         private static bool SkipRequested() {

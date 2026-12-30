@@ -21,7 +21,7 @@ namespace ValheimCommunityPatch {
     /// remove or change one, because a mod built against an older API file binds the old shape
     /// and silently loses that member if it is gone. Bump <see cref="ApiVersion"/> with every
     /// addition. Each method only checks its arguments and hands off to the fix that owns the
-    /// behaviour.
+    /// behavior.
     /// </remarks>
     public static class APIReceiver {
         /// <summary>Raised by one with every member added.</summary>
@@ -29,13 +29,9 @@ namespace ValheimCommunityPatch {
 
         public static int GetApiVersion() => ApiVersion;
 
-        // ---- Fix status ----
-
         public static List<string> GetFixIds() => FixRegistry.GetFixIds();
 
         public static int GetFixState(string fixId) => FixRegistry.GetState(fixId);
-
-        // ---- Turning fixes off ----
 
         public static bool CanDisableFix(string fixId) => FixRegistry.CanDisable(fixId);
 
@@ -43,8 +39,6 @@ namespace ValheimCommunityPatch {
             string caller = DescribeCaller(out string callerGuid);
             return FixRegistry.Disable(fixId, reason, caller, callerGuid);
         }
-
-        // ---- Terrain build queue (Fix Terrain Builder Throughput) ----
 
         public static bool IsTerrainBuildLoopActive() => HeightmapBuilderThroughputPatch.LoopRunning;
 
@@ -66,23 +60,17 @@ namespace ValheimCommunityPatch {
         public static bool SubmitFinishedTerrainBuild(HeightmapBuilder.HMBuildData data) =>
             HeightmapBuilderThroughputPatch.SubmitFinishedBuild(data);
 
-        // ---- Ghost zones (Fix Background Zone Pacing) ----
-
         public static bool GetSkipGhostZones() => ZoneGenPacingPatch.SkipGhostZones;
 
         public static void SetSkipGhostZones(bool skip) => ZoneGenPacingPatch.SkipGhostZones = skip;
 
         public static bool IsSkipGhostZonesSupported() => ZoneGenPacingPatch.SkipGhostZonesSupported;
 
-        // ---- Station refunds (Refund Rejected Station Items) ----
-
         public static void AddStationRefundHandler(Func<ZNetView, long, bool> handler) =>
             StationRefundPatch.AddHandler(handler);
 
         public static void RemoveStationRefundHandler(Func<ZNetView, long, bool> handler) =>
             StationRefundPatch.RemoveHandler(handler);
-
-        // ---- Callers ----
 
         // Other mods compile the API file into their own assembly, under this namespace.
         private const string ApiNamespace = "ValheimCommunityPatch.API";

@@ -9,7 +9,7 @@ using UnityEngine.Profiling;
 namespace ValheimCommunityPatch.Patches.Performance {
     // The 'vcp_zdomem' server console command and the 'Log ZDO Memory Stats' periodic line, reporting the
     // sizes of the server's ZDO bookkeeping that the server memory fixes act on. Every number is a Count
-    // or a cached counter, so it costs nothing to leave on; nothing here changes behaviour.
+    // or a cached counter, so it costs nothing to leave on; nothing here changes behavior.
     [PatchSide(Side.Server)]
     internal static class ZdoMemoryStats {
         internal static ConfigEntry<bool> LogStats;

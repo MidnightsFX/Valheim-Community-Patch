@@ -81,7 +81,7 @@ namespace ValheimCommunityPatch {
             Logger.LogWarning(
                 $"{(avx && AvxRemovesHooks(avxInfo) ? "Valheim AVX's Compatibility settings" : "Another mod")} removed " +
                 $"{missing.Count} of this mod's hooks after they attached." +
-                (turnedOff.Count > 0 ? $" Turned off for this session, so the game's own behaviour applies: {string.Join(", ", turnedOff)}." : "") +
+                (turnedOff.Count > 0 ? $" Turned off for this session, so the game's own behavior applies: {string.Join(", ", turnedOff)}." : "") +
                 (partial.Count > 0 ? $" Running without some of their hooks: {string.Join(", ", partial)}." : "") +
                 (avx ? $" To keep them, add {ValheimCommunityPatch.PluginGUID} to Compatibility.CooperativeMods in Valheim AVX's config." : ""));
         }

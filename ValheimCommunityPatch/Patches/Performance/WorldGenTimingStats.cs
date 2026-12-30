@@ -85,8 +85,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
         private static double Ms(long ticks) => ticks * MsPerTick;
 
-        // ---- frame boundary --------------------------------------------------------------------
-
         [HarmonyPatch(typeof(ZoneSystem), "Update")]
         internal static class FrameHook {
             [HarmonyPrefix]
@@ -102,8 +100,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 _frameStart = now;
             }
         }
-
-        // ---- zone ------------------------------------------------------------------------------
 
         [HarmonyPatch(typeof(ZoneSystem), "SpawnZone")]
         internal static class ZoneHook {
@@ -173,8 +169,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
         }
 
-        // ---- waiting to be installed ----------------------------------------------------------
-        //
         // A nearby zone is installed (its ground appears) only when PokeLocalZone succeeds. Until
         // then each tick it is asked again and fails for one of three reasons: its terrain is not
         // built yet, its location is still loading, or it was just generated in the background and
@@ -249,8 +243,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
         }
 
-        // ---- location --------------------------------------------------------------------------
-
         private static readonly MethodInfo InstantiateAt = FindInstantiateAt();
 
         // Object.Instantiate<GameObject>(GameObject, Vector3, Quaternion).
@@ -317,8 +309,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             location.ObjectCount++;
             return made;
         }
-
-        // ---- dungeon ---------------------------------------------------------------------------
 
         [HarmonyPatch(typeof(DungeonGenerator), nameof(DungeonGenerator.Generate), typeof(int), typeof(ZoneSystem.SpawnMode))]
         internal static class GenerateHook {
@@ -497,8 +487,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
         }
 
-        // ---- terrain ---------------------------------------------------------------------------
-
         [HarmonyPatch(typeof(SnapToGround), nameof(SnapToGround.SnappAll))]
         internal static class SnappAllHook {
             [HarmonyPrefix]
@@ -568,8 +556,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
         }
 
-        // ---- asset loads -----------------------------------------------------------------------
-
         [HarmonyPatch]
         internal static class AssetLoadHook {
             [HarmonyTargetMethod]
@@ -595,8 +581,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 }
             }
         }
-
-        // ---- report ----------------------------------------------------------------------------
 
         private static void Flush(long frameTicks) {
             StringBuilder line = new StringBuilder(256);

@@ -7,7 +7,7 @@ using UnityEngine;
 namespace ValheimCommunityPatch.Patches.Performance {
     // Fix Location Room Preload: a zone's ground waits for its location and rooms to load, a load that starts too late.
     // Prefixes ZoneSystem.UpdatePrefabLifetimes to preload the generation ring and postfixes PokeCanSpawnLocation.
-    // Travelling no longer shows missing ground, and a first-time dungeon no longer loads all its rooms in one frame.
+    // Traveling no longer shows missing ground, and a first-time dungeon no longer loads all its rooms in one frame.
     [PatchSide(Side.Server)]
     [ModDisableable]
     [HarmonyPatch(typeof(ZoneSystem), "PokeCanSpawnLocation")]
@@ -84,8 +84,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 "because a copy already nearby loaded the location first. Loading them before it generates.");
         }
 
-        // ---- the wait for a zone the player is about to enter -----------------------------------
-
         // Above zero while PokeLocalZone runs.
         private static int _localDemand;
 
@@ -132,8 +130,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 "about to enter its zone, so it generates now and loads the rest at once.");
             return true;
         }
-
-        // ---- loading ahead ----------------------------------------------------------------------
 
         private const int TicksBetweenScans = 5;
 

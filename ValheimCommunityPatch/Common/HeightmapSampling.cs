@@ -13,9 +13,6 @@ namespace ValheimCommunityPatch {
     /// D=(x,y+1). These helpers interpolate height and take the triangle normal using that same
     /// split, so they answer what a terrain-layer raycast would hit. One difference: a raycast
     /// sees the last baked collider, while this reads the current data, which is never staler.
-    ///
-    /// Used by the ground-check and grass-placement fixes, so the triangulation lives in one place.
-    ///
     /// A map with no height data yet answers false, as a point outside it does. Vanilla builds a map
     /// inside its OnEnable, but a mod can put that off to a later frame.
     /// </remarks>

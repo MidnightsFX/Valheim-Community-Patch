@@ -93,7 +93,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             if (!IsOwnedCreature(__instance)) { return; }
 
             if (__exception == null) {
-                // Returned with the creature still registered: another mod's prefix cancelled it.
+                // Returned with the creature still registered: another mod's prefix canceled it.
                 Abandoned.Add(__instance);
                 return;
             }

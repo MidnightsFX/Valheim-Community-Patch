@@ -69,8 +69,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             return _lastActive;
         }
 
-        // ---- lookup ------------------------------------------------------------------------
-
         // Priority.Last: see ValheimCommunityPatch.ApplyPatches.
         [HarmonyPrefix]
         [HarmonyPriority(Priority.Last)]
@@ -94,7 +92,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             return true;
         }
 
-        // ---- map maintenance ---------------------------------------------------------------
         // These run even while the fix is switched off, so the maps are right when it is back on.
         // Removal itself stays vanilla's, which has to search the list to remove from it anyway.
 

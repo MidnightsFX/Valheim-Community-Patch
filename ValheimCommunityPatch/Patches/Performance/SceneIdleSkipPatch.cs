@@ -72,7 +72,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static int _verifyDivergences;
         private static int _passesSinceReport;
 
-        // ---- change hooks (maintenance runs unconditionally) ---------------------------------
+        // The change hooks run even while the fix is switched off, so the state is right when it is back on.
 
         // AddToSector and RemoveFromSector are the only writers of the sector stores. The XOR makes an in-ring move,
         // or the sector bounce every ZDO-data packet does, cancel out, while an arrival, departure, spawn or despawn
@@ -128,8 +128,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             [HarmonyPostfix]
             private static void Postfix() => _createdVersion++;
         }
-
-        // ---- the skip ------------------------------------------------------------------------
 
         // Keep this a bool prefix that skips or runs the whole pass, so RemoveObjectsNrePatch and the other
         // sweep prefixes see a full pass exactly as vanilla would.

@@ -7,7 +7,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
     // Recipe.GetAmount reads m_quality from a null item when the player has none of an any-one-of recipe's items.
     // A transpiler replaces that m_quality load with a call that returns 1 for a null item, leaving the math unchanged.
     // The crafting and upgrade panels show such recipes instead of breaking.
-    // Provenance: Zen.ModLib (catalogue).
+    // Provenance: Zen.ModLib (catalog).
     [PatchSide(Side.Client)]
     [ModDisableable]
     [HarmonyPatch(typeof(Recipe))]

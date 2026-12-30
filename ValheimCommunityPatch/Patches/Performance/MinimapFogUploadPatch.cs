@@ -190,8 +190,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             return false;
         }
 
-        // ---- Verify ---------------------------------------------------------------------------
-
         private static int _checked;
         private static int _diverged;
 

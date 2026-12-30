@@ -4,7 +4,7 @@ using HarmonyLib;
 
 namespace ValheimCommunityPatch.Patches.Performance {
     // Fix Smelter Catch-up Reads: an idle smelter catching up an hour re-reads fuel and ore 3,600 times in one frame.
-    // Transpiles Smelter.UpdateSmelter's GetFuel and GetQueuedOre calls into reads memoised on the ZDO's data revision.
+    // Transpiles Smelter.UpdateSmelter's GetFuel and GetQueuedOre calls into reads memoized on the ZDO's data revision.
     // A base of idle smelters no longer spikes a frame on the tick after it loads, and smelting is unchanged.
     [PatchSide(Side.Both)]
     [ModDisableable]
@@ -60,7 +60,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         /// <summary>
         /// Drops both memos when the ZDO changed identity or revision. ZDO.Set raises the revision only
         /// when a stored value changes, so an unchanged revision proves the memos exact. Returns false
-        /// when there is nothing safe to memoise against, in which case callers use the vanilla accessor.
+        /// when there is nothing safe to memoize against, in which case callers use the vanilla accessor.
         /// </summary>
         private static bool Sync(Smelter smelter) {
             if (!_armed) { return false; }

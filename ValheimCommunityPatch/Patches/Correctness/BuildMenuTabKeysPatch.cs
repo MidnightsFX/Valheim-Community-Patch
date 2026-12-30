@@ -2,8 +2,8 @@ using HarmonyLib;
 using UnityEngine.EventSystems;
 
 namespace ValheimCommunityPatch.Patches.Correctness {
-    // Closing the hammer menu while its search field has focus leaves Q and E unable to switch tabs until the field is clicked again.
-    // Postfixes BuildUi.OnDisable to turn the tab keys back on and drop the hidden field's selection, as its lost deselect would have.
+    // Closing the hammer menu while its search field has focus leaves Q and E unable to switch tabs until it is clicked.
+    // Postfixes BuildUi.OnDisable to turn the tab keys back on and drop the hidden field's selection.
     // Q and E switch tabs every time the menu reopens.
     [PatchSide(Side.Client)]
     [ModDisableable]

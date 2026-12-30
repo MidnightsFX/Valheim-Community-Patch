@@ -89,8 +89,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             return model;
         }
 
-        // ---- eligibility -----------------------------------------------------------------------
-
         private static readonly Dictionary<int, bool> Eligible = new Dictionary<int, bool>();
         private static int _terrainLayer = -2;
 
@@ -116,8 +114,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             Eligible[id] = eligible;
             return eligible;
         }
-
-        // ---- the stand-in ----------------------------------------------------------------------
 
         private static readonly Dictionary<Transform, Transform> Mirrored = new Dictionary<Transform, Transform>();
 
@@ -193,8 +189,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
             foreach (FieldInfo field in fields) { field.SetValue(to, field.GetValue(from)); }
         }
-
-        // ---- verification ----------------------------------------------------------------------
 
         // Rooms compared in the generation running now, and in all generations so far.
         private static int _verified, _differed;

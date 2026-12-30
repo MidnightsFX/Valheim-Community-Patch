@@ -3,8 +3,8 @@ using HarmonyLib;
 using UnityEngine;
 
 namespace ValheimCommunityPatch.Patches.Correctness {
-    // Saves before 1.0.30 rounded rotations down, leaving building pieces half a degree short of the game's 22.5 degree steps.
-    // A ZDO.Load postfix turns them back and drops the exact rotations older versions of this mod saved; LoadChunks logs the count.
+    // Saves before 1.0.30 rounded rotations down, leaving building pieces half a degree short of the 22.5 degree steps.
+    // A ZDO.Load postfix turns them back and drops the exact rotations older versions of this mod saved.
     // With the admin's opt-in, old buildings return to the angles they were placed at on the next world load.
     [PatchSide(Side.Server)]
     [ModDisableable]

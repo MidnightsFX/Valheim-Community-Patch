@@ -67,8 +67,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static readonly int ExpectedWalks =
             AccessTools.DeclaredField(typeof(WearNTear), "m_supportWearNTear") != null ? 2 : 3;
 
-        // ---- map maintenance (unconditional) -------------------------------------------------
-
+        // Runs even while the fix is switched off, so the maps are right when it is back on.
         private static void Register(WearNTear piece, Collider collider) {
             if (collider == null) { return; }
 
@@ -117,8 +116,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 RegisteredBy.Clear();
             }
         }
-
-        // ---- the lookup ----------------------------------------------------------------------
 
         // Replaces collider.GetComponentInParent<WearNTear>(). A hit whose piece died is a
         // fake-null the call sites already handle; a miss falls back to the walk and learns it.

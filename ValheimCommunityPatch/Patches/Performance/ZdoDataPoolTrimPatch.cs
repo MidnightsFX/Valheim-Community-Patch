@@ -44,8 +44,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
         /// <summary>Depth of one type's pool, or -1 when it could not be reached.</summary>
         internal static int PoolDepth<T>() => PoolOf<T>.Stack?.Count ?? -1;
 
-        // ---- the pool behind each type -----------------------------------------------------
-
         // Resolved once per closed type. A generic static class keeps its own statics per
         // instantiation even where Mono shares the code, so the string and byte[] pools are told
         // apart here even though the helpers below run one body for both.
@@ -72,8 +70,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
         }
 
-        // ---- the replacements. Signatures match ZDOHelper's exactly. -------------------------
-
+        // The replacements' signatures match ZDOHelper's exactly.
         private static void Release<T>(Dictionary<ZDOID, BinarySearchDictionary<int, T>> container, ZDOID zid) {
             if (!container.TryGetValue(zid, out BinarySearchDictionary<int, T> table)) { return; }
 
@@ -122,8 +119,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 pool.Push(table);
             }
         }
-
-        // ---- the swap -----------------------------------------------------------------------
 
         private static readonly MethodInfo VanillaRelease = FindHelper("Release", 2);
         private static readonly MethodInfo VanillaRemove = FindHelper("Remove", 3);

@@ -47,8 +47,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
                && PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(ZDOMan), nameof(ZDOMan.Load)), typeof(ZdoManLoadHook))
                && PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(ZDOMan), nameof(ZDOMan.LoadChunks)), typeof(ZdoManLoadChunksHook)));
 
-        // ---- index maintenance -------------------------------------------------------------
-
         private static void Track(ZDOID uid, int prefab) {
             if (uid == ZDOID.None) { return; }
 
@@ -101,8 +99,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 Track(zdo.m_uid, zdo.m_prefab);
             }
         }
-
-        // ---- hooks -------------------------------------------------------------------------
 
         // ZDO.Reset is deliberately not hooked: every ZDOPool.Release site is covered by the hooks
         // below, and Reset also runs on millions of save clones carrying the live ZDO's uid.
@@ -159,8 +155,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             [HarmonyPostfix]
             private static void Postfix() => ClearIndex();
         }
-
-        // ---- the query ---------------------------------------------------------------------
 
         // Results come in bucket order rather than vanilla's sector order; callers treat the list
         // as a set.

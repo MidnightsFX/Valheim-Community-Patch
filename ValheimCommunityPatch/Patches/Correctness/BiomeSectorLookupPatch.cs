@@ -7,7 +7,7 @@ using HarmonyLib;
 using UnityEngine;
 
 namespace ValheimCommunityPatch.Patches.Correctness {
-    // Vanilla reads its 12 m biome grid rounded down, so up to 12 m from a border it returns the neighbouring biome.
+    // Vanilla reads its 12 m biome grid rounded down, so up to 12 m from a border it returns the neighboring biome.
     // Transpiles GetBiomeSector's gameplay readers (player, weather, map, spawn levels) onto a 2x2-sample lookup.
     // Near borders the player's biome, weather, map name and spawn levels follow the real biome, without log warnings.
     [PatchSide(Side.Both)]
@@ -139,8 +139,6 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             return PatchHelper.ReplaceCalls(instructions, GetBiomeSectorMethod, CorrectedSectorMethod, site, expected: 1, patched: original);
         }
 
-        // ---- the player's biome ----------------------------------------------------------------
-
         private static readonly MethodInfo ZLogWarningMethod =
             AccessTools.Method(typeof(ZLog), nameof(ZLog.LogWarning), new[] { typeof(object) });
 
@@ -165,8 +163,6 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             IEnumerable<CodeInstruction> codes = CorrectLookups(instructions, "Player.UpdateBiome", original);
             return PatchHelper.ReplaceCalls(codes, ZLogWarningMethod, SinkMethod, "Player.UpdateBiome", expected: 1, patched: original);
         }
-
-        // ---- other readers ---------------------------------------------------------------------
 
         [HarmonyPatch]
         internal static class EnvironmentHook {

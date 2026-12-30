@@ -5,8 +5,8 @@ using System.Reflection.Emit;
 using HarmonyLib;
 
 namespace ValheimCommunityPatch.Patches.Performance {
-    // Fix World Load Allocations: ZDO.Load builds 14 delegates for every saved object with data, tens of millions on a large world.
-    // Transpiles ZDO.Load to replace each ZDODataHelper.ReadFromDisk call, and the two delegates built for it, with a typed reader.
+    // Fix World Load Allocations: ZDO.Load builds 14 delegates for every saved object, tens of millions on a large world.
+    // Transpiles ZDO.Load to replace each ZDODataHelper.ReadFromDisk call and its two delegates with a typed reader.
     // Worlds load with far less garbage, so the server or host spends less of the load collecting it.
     [PatchSide(Side.Server)]
     [HarmonyPatch(typeof(ZDO))]

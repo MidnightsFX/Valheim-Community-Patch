@@ -89,8 +89,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
         }
 
-        // ---- server ------------------------------------------------------------------------------
-
         [PatchSide(Side.Server)]
         [HarmonyPatch(typeof(ZDOMan))]
         internal static class SyncListHooks {
@@ -339,8 +337,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
                     $"building and terrain objects sent in {Time.unscaledTime - prefetch.StartedAt:0.0} s.");
             }
         }
-
-        // ---- client ------------------------------------------------------------------------------
 
         [PatchSide(Side.Client)]
         [HarmonyPatch(typeof(TeleportWorld))]

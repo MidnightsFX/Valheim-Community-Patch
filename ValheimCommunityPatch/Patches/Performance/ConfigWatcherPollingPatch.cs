@@ -70,8 +70,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             return false;
         }
 
-        // ---- the per-thread, per-cycle cache ----------------------------------------------------
-
         private struct Stamped<T> {
             public int Tick;
             public T Value;
@@ -131,7 +129,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             cache[key] = new Stamped<T> { Tick = Environment.TickCount, Value = value };
         }
 
-        // ---- shims: same signatures as the BCL calls they stand in for ---------------------------
+        // The shims' signatures match the BCL calls they stand in for.
         // The BCL call is made exactly as vanilla would, and its exceptions propagate unchanged. These run on
         // the poll thread, so they touch no Unity API.
 
@@ -204,7 +202,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
         private static MethodInfo Shim(string name) => AccessTools.Method(typeof(ConfigWatcherPollingPatch), name);
 
-        // ---- hooks ------------------------------------------------------------------------------
         // Priority.Last on the transpilers: see ValheimCommunityPatch.ApplyPatches.
 
         [HarmonyPatch]

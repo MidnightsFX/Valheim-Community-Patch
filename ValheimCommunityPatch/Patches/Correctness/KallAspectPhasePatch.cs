@@ -5,9 +5,9 @@ using HarmonyLib;
 using UnityEngine;
 
 namespace ValheimCommunityPatch.Patches.Correctness {
-    // Kall's Aspects kill each other, and at a higher world level or star level his summoning phase outlives the last Aspect, immune for good.
-    // Prefixes Character.RPC_Damage to drop hits on an Aspect from its own side; a postfix takes a share of phase 2's health per Aspect death blast, and a ZDOMan.Update scan ends a phase 2 left with no Aspect.
-    // Only players kill Aspects, each one takes an equal share of Kall's health, and the last one, or a minute with none left, starts his final phase.
+    // Kall's Aspects kill each other, and at higher world or star levels his phase 2 outlives them, immune for good.
+    // Hooks on Character.RPC_Damage drop friendly hits and share out phase 2's health; a scan ends a stuck phase 2.
+    // Only players kill Aspects, and the last one, or a minute with none left, starts his final phase.
     [PatchSide(Side.Both)]
     [ModDisableable]
     [HarmonyPatch]

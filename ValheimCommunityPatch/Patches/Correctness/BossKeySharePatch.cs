@@ -8,7 +8,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
     // Defeat keys go to the client owning the dying boss, not to who fought it, so group members miss Hildir's quest keys.
     // Prefixes and postfixes Character.OnDeath to broadcast the key by routed RPC, checked against the hit record.
     // Every nearby player who fought the boss gets its defeat key, whichever client owned it.
-    // Provenance: Zen.ModLib (catalogue), reimplemented with one globally registered RPC.
+    // Provenance: Zen.ModLib (catalog), reimplemented with one globally registered RPC.
     [PatchSide(Side.Client)]
     [ModDisableable]
     [HarmonyPatch]

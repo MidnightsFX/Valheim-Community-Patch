@@ -2,34 +2,26 @@
 
 Vanilla bug fixes and performance fixes. **No gameplay changes.**
 
-This mod exists to fix things that are broken or pathologically slow in Valheim itself — crashes,
-exceptions that silently kill a system, item loss, quadratic hot paths, per-frame allocations, log
-spam. It deliberately ships no quality-of-life features, no balance changes, and no content, so you
-can install it on a server without anyone having to agree about how the game should play.
+This mod exists to fix things that are broken or pathologically slow in Valheim itself.
 
-Performance fixes are always on; the config holds only their tuning values and the admin-only Verify
-diagnostics. Five change something a server or player may want back, so they can be switched off: Fix
-Idle Creature Sync, Fix Creature Crowd Slowdown, Fix Portal Destination Send Delay and Fix Hourly Server
-Freeze in the server config, and Fix Building Renderer Overhead by each player (Client config, Building
-Render Batching). Correctness and terrain fixes each have their own toggle, on by default apart from
-Repair Saved Rotations. Server memory fixes are off by default and opt-in, see [Server
-memory](#server-memory-opt-in). The dedicated-server garbage collector settings moved to a separate
-plugin, see [Server garbage collector](#server-garbage-collector). Config values are admin-only and
-server-synced.
+Most performance fixes are always on; the few that can be switched off have a setting. Correctness
+and terrain fixes each have their own on/off setting, on by default except Repair Saved Rotations.
+Server memory fixes are off by default, see [Server memory](#server-memory-opt-in). Settings are
+admin-only and server-synced, except those under `Client config`, which each player sets for
+themselves. The dedicated-server garbage collector settings are in a separate plugin, [Valheim
+Community Patch GC](https://thunderstore.io/c/valheim/p/MidnightMods/ValheimCommunityPatchGC/).
 
 Each fix is tagged with the side it is worth installing on. *(server)* fixes only do something on
 the machine hosting the world — a dedicated server or a listen host. *(client)* fixes need a local
-player, and are **not even applied** on a dedicated server, which is why the startup log there
-reports a smaller number. *(both)* fixes do work wherever they are installed. A one-sided install is
-safe; it just gets you a subset. See [Installation](#installation).
+player, and are **not even applied** on a dedicated server. *(both)* fixes work wherever they are installed.
+A one-sided install is safe; it just gets you a subset. See [Installation](#installation).
 
 ### Why so many fixes are client-side
 
 A Valheim dedicated server is not a simulation host. It only creates game objects inside its *own*
-active area, and a dedicated server never has a player to anchor that area to, so the game parks it
-far outside the world for the whole run. Creatures, fires, chests, tar pits and everything else near
-a player are created, owned and simulated on that player's client; the server holds the data and
-relays it.
+active area, and a dedicated server never has a player to anchor that area to. Everything near
+a player is created, owned and simulated on that player's client. The server just holds the data and
+relays it to other players.
 
 So the fixes a server gains from are the data-and-network ones — ZDO handling, world load, packet
 allocation, socket logging — and almost everything else is worth having on the client.
@@ -89,7 +81,8 @@ fix under [Credit and sources](#credit-and-sources).
 - **Fix Grass Ground Raycasts** *(client)* — reads the ground height, slope and biome for grass
   placement from terrain data instead of casting a physics ray per blade.
 - **Fix Background Zone Pacing** *(server)* — defers background zone pre-generation by a tick when the
-  previous frame ran long or the last generation was expensive (both configurable).
+  previous frame ran longer than the frame rate cap allows for or the last generation was expensive
+  (both configurable).
 - **Fix Water Material Lookup** *(client)* — caches each water tile's surface material instead of
   fetching it every frame, and picks up a material another mod swaps in, such as Seasonality's frozen
   water, within half a second.
@@ -113,8 +106,8 @@ fix under [Credit and sources](#credit-and-sources).
 - **Fix Piece Material Polling** *(both)* — waits for a piece's random material seed on one shared
   ticker and stops polling once the values are applied.
 - **Fix Idle Support Checks** *(both)* — lets a building piece skip its structural support re-check
-  until a neighbour is built, destroyed or changed, or the terrain is edited. "Support Change Threshold"
-  and "Settled Piece Patience" tune how a neighbour's small drift wakes it.
+  until a neighbor is built, destroyed or changed, or the terrain is edited. "Support Change Threshold"
+  and "Settled Piece Patience" tune how a neighbor's small drift wakes it.
 - **Fix Unload Discovery Scan** *(both)* — finds objects that left the loaded area from a per-zone index
   instead of checking every loaded object, and spreads a mass unload, such as after a portal, over
   several frames instead of one freeze. "Object Unload Frame Budget" sets how many objects one unload
@@ -172,7 +165,7 @@ fix under [Credit and sources](#credit-and-sources).
   Spawn Budget` allows (default 4 ms, 0 is vanilla) instead of every ready location in the same frame,
   so crossing into a dense area no longer hitches. Nothing waits behind a loading screen.
 - **Fix Location Room Preload** *(server)* — loads each location and its dungeon rooms in the background
-  as its zone comes within the area generated ahead of players, so travelling no longer leaves ground
+  as its zone comes within the area generated ahead of players, so traveling no longer leaves ground
   missing while they load. A zone you are about to enter waits at most `Location Load Wait` (default 1
   s) before loading the rest at once. A dungeon room that never loads no longer holds the loading screen.
 - **Fix Background Dungeon Generation** *(server)* — lays out dungeons and camps generated ahead of the
@@ -255,7 +248,7 @@ fix under [Credit and sources](#credit-and-sources).
   objects from a plan built once per component type, instead of building key strings and reflecting over
   every field each time such an object spawns. Stands down when another mod rewrites how overrides are read.
 - **Fix Repeated Ground Lookups** *(both)* — looks up the ground under a creature or player outside the
-  Ashlands and the Deep North only once it has moved a metre, instead of every physics step, since only
+  Ashlands and the Deep North only once it has moved a meter, instead of every physics step, since only
   those two biomes use the answer. Inside them nothing changes.
 - **Fix Repeated Snow Updates** *(both)* — stops every snowy building piece re-sending its material values
   to its renderers on each wear check when its snow has not changed.
@@ -276,7 +269,7 @@ is also what everything stands on, so it runs on every side too.
   unchanged and edits save exactly what they would without the fix, so turning it off shows the ground
   as recorded.
 - **Fix Terrain Paint Zone Fanout** *(both)* — records terrain paint into every zone it actually covers,
-  including the neighbour about a metre west or south that vanilla left out; affects edits made from now
+  including the neighbor about a meter west or south that vanilla left out; affects edits made from now
   on.
 - **Fix Terrain Paint Doubling** *(both)* — applies an edit that reaches two zones once to the ground
   they share instead of twice, so piling or clearing Deep North snow no longer leaves a ridge or trench
@@ -297,12 +290,14 @@ is also what everything stands on, so it runs on every side too.
 - **Fix Terrain Compiler Duplicates** *(both)* — keeps terrain edits that reach a zone in the first
   seconds after arriving, before its saved terrain data has loaded, where vanilla lost them in that zone
   and the ground cracked along its border. It also stops the cleanup of such doubled terrain data wiping
-  a neighbouring zone's raised ground and paint.
+  a neighboring zone's raised ground and paint.
 
 ### Correctness
 
 - **Fix Object Unload Crash** *(both)* — keeps objects unloading when an orphaned scene object is left
   behind, where vanilla throws an error every frame and nothing despawns again.
+- **Fix Removed Object Errors** *(both)* — stops an error now and then when a sign is destroyed or a
+  leviathan, meteorite or other multi-part rock is mined out.
 - **Tolerate Duplicate ZDOs On Load** *(server)* — loads a save containing duplicate ZDO ids, keeping
   the later one and logging a warning, instead of refusing to load.
 - **Fix Effect Areas** *(both)* — stops fire warmth and wetness checks missing in dense builds, and
@@ -347,6 +342,8 @@ is also what everything stands on, so it runs on every side too.
   changing in a hard straight line along the 64 m grid near shores. `Water Color Shore Tint` (0 to 1,
   default 0.75) pulls the shallow-water color toward the deep-sea color; it changes color only, never
   waves.
+- **Fix Ashlands Grass Black Spots** *(client)* — removes the black spots on Ashlands grass, whose terrain
+  tint is the wrong texture.
 - **Fix Unbuilt Water Depth** *(client)* — a water tile that loaded before its terrain was built reads
   its depth again once it is, instead of staying flat until the zone reloads. Only matters when another
   mod delays terrain building, such as Fires Ghetto Networking.
@@ -366,6 +363,11 @@ is also what everything stands on, so it runs on every side too.
   told, so a dungeon exit, portal trip or respawn next to it finishes loading; vanilla leaves one behind
   each time another player opens an Infested Mine treasure pile near you. While a loading screen takes
   longer than 30 seconds, the log says every 30 seconds what it is waiting for.
+- **Fix Lost Asset Loads** *(both)* — loads a location or dungeon room the game lost track of while it was
+  loading another, instead of leaving it missing and loading screens near it waiting forever.
+- **Fix Locations Breaking On Load** *(both)* — stops ruins, villages and dungeons losing pieces when they
+  load, because the game checked a piece's support before the pieces around it had loaded. A piece that has
+  no support even once everything is loaded still falls, after the game's usual 30 seconds.
 - **Fix Equipment Texture Errors** *(client)* — stops the `doesn't have a texture property` errors each
   Deep North Shadow logs when it is created, about eleven per Shadow and several Shadows per village;
   the Shadow looks the same.
@@ -419,14 +421,14 @@ is also what everything stands on, so it runs on every side too.
   up to three seconds after it is over.
 - **Fix Shield Skill Credit** *(both)* — gives the Blood Magic a Staff of Protection shield earns when
   it breaks to the player who cast it, instead of whoever wore it or nobody for a tamed creature. The
-  caster and the shielded player both need the mod; otherwise the game's own behaviour applies or the
+  caster and the shielded player both need the mod; otherwise the game's own behavior applies or the
   credit is lost.
 - **Fix Shield Tool Damage** *(both)* — stops a shield, such as the Staff of Protection's or a Fuling
   shaman's, using up its strength on chop and pickaxe damage that cannot hurt its wearer, which let a
   single Bonemass punch break even a Blood Magic 100 shield.
 - **Fix Switch Button Glyphs** *(client)* — with Switch button glyphs, the A, B, X and Y hints name the
   button the action is really on; vanilla's named the opposite button, so the X shown for Use was on the
-  button labelled Y.
+  button labeled Y.
 - **Fix Scythe Harvest** *(client)* — lets the scythe cut every plant the game marks as harvestable,
   including Magecaps, Jotun Puffs, mushrooms, dandelions, thistles, fiddleheads and smoke puffs; berry
   bushes are not marked and stay hand-picked.
@@ -526,16 +528,6 @@ sizes involved, so the effect can be seen before and after turning one on.
   memory can come back down from the busiest moment since the world loaded. A plateau rather than a
   climb, and the smaller of the two.
 
-### Server garbage collector
-
-The dedicated-server garbage collector settings and the `vcp_gc` console command that shipped in
-0.31.0 are now a separate plugin,
-[Valheim Community Patch GC](https://thunderstore.io/c/valheim/p/MidnightMods/ValheimCommunityPatchGC/).
-They read and write the Mono runtime's own memory, which malware scanners flag. Install it on a
-dedicated server alongside this mod; it pre-grows the collector's mark stack against
-`Unexpected mark stack overflow` crashes on large worlds. The old `Server - Garbage Collector`
-section in this mod's config is no longer read and can be deleted.
-
 ## Credit and sources
 
 This mod fixes vanilla defects, and other modders found — and in several cases already fixed — a good
@@ -546,7 +538,7 @@ patch file.
 
 The mods involved:
 
-- **[ComfyMods](https://github.com/redseiko/ComfyMods)** — redseiko (GPL-3.0), the same licence as
+- **[ComfyMods](https://github.com/redseiko/ComfyMods)** — redseiko (GPL-3.0), the same license as
   this project. Seven of its mods — BetterZeeLog, LetMePlay, BetterServerPortals, Scenic, Effectual,
   Atlas and ComfyAutoRepair — account for eleven of the entries below.
 - **[ValheimPerformanceOptimizations](https://github.com/ontrigger/ValheimPerformanceOptimizations)**
@@ -578,7 +570,7 @@ The mods involved:
 | Fix Water Material Lookup | MidnightsFX | — |
 | Fix Distant Terrain Hitch | MidnightsFX | — |
 | Fix Idle Scene Sweep | MidnightsFX | — |
-| Fix Support Lookup Cost | MidnightsFX; corroborated by [ontrigger's ValheimPerformanceOptimizations][vpo] (MIT) | Arrived at the same map-probe and lazy-default forms, and the single-fetch centre of mass |
+| Fix Support Lookup Cost | MidnightsFX; corroborated by [ontrigger's ValheimPerformanceOptimizations][vpo] (MIT) | Arrived at the same map-probe and lazy-default forms, and the single-fetch center of mass |
 | Fix Light Flicker Overhead | MidnightsFX | — |
 | Fix Piece Event Stall | MidnightsFX | — |
 | Fix Unload Sweep Cost | MidnightsFX | — |
@@ -657,9 +649,9 @@ The mods involved:
 | Fix Object Unload Crash | ComfyMods — Scenic | The approach |
 | Tolerate Duplicate ZDOs On Load | ComfyMods — Atlas | The duplicate-id tolerance |
 | Fix Effect Areas | ComfyMods — Effectual | Both defects; our fix for the dangling reference differs |
-| Fix Fuel And Ore Loss | Zen.ModLib (catalogue) | The root cause; rewritten as prefixes |
-| Share Boss Defeat Keys | Zen.ModLib (catalogue) | The defect and approach; rewritten with one globally registered RPC |
-| Fix Recipe Amount Crash | Zen.ModLib (catalogue) | The defect, rewritten |
+| Fix Fuel And Ore Loss | Zen.ModLib (catalog) | The root cause; rewritten as prefixes |
+| Share Boss Defeat Keys | Zen.ModLib (catalog) | The defect and approach; rewritten with one globally registered RPC |
+| Fix Recipe Amount Crash | Zen.ModLib (catalog) | The defect, rewritten |
 | Fix Spawner Null Prefabs | ComfyMods — LetMePlay | The same fix |
 | Fix Projectile Rotation Spam | ComfyMods — BetterZeeLog | The same fix |
 | Fix Send Failure Log Spam | ComfyMods — BetterZeeLog | The defect; that mod removes the call, this one redirects it |
@@ -671,12 +663,15 @@ The mods involved:
 | Fix Negative Stamina | MidnightsFX | — |
 | Fix Unsaved Client Changes | MidnightsFX | — |
 | Fix Water Color Seams | MidnightsFX | — |
+| Fix Ashlands Grass Black Spots | Krosshair (wire) | The report, the cause and the first version of the fix ([ValheimWirePatches](https://github.com/Krosshair/WireMods/tree/main/ValheimWirePatches)) |
 | Fix Unbuilt Water Depth | MidnightsFX | — |
 | Fix Non-Item ObjectDB Entries | MidnightsFX | — |
 | Clear Patrol Point On Taming | MidnightsFX | — |
 | Fix Map Auto-Close | MidnightsFX | — |
 | Fix Biome Sector Lookup | MidnightsFX | — |
 | Fix Loading Screen Hang | MidnightsFX | — |
+| Fix Lost Asset Loads | apach008 | The report, the cause and the fix ([#43](https://github.com/MidnightsFX/Valheim-Community-Patch/issues/43)) |
+| Fix Locations Breaking On Load | Warp | The report and the cause |
 | Fix Equipment Texture Errors | nezuma — ShadowPersonMaterialFix | The defect; that mod swaps the Shadow's shader, this one guards the reads |
 | Fix Unkillable Creatures | MidnightsFX | The `NaN` health handling follows StarLevelSystem's |
 | Fix Loading Screen Wait | MidnightsFX | — |

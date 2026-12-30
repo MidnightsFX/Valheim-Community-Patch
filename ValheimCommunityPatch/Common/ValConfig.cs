@@ -17,8 +17,9 @@ namespace ValheimCommunityPatch {
         // on; the Performance section holds only their tuning values. The exceptions can be turned
         // off: Fix Idle Creature Sync, which changes what other players see, by a bounded amount,
         // Fix Creature Crowd Slowdown, which changes how a packed crowd of creatures moves,
-        // Fix Portal Destination Send Delay, which sends players areas they may not visit, and Fix
-        // Hourly Server Freeze, which moves when the game's asset cleanup runs.
+        // Fix Portal Destination Send Delay, which sends players areas they may not visit, Fix
+        // Hourly Server Freeze, which moves when the game's asset cleanup runs, Fix Snow Paint Saves,
+        // which delays saving snow on the ground, and, per player, Fix Building Renderer Overhead.
         public const string SectionPerformance = "Fixes - Performance";
         public const string SectionCorrectness = "Fixes - Correctness";
         public const string SectionTerrain = "Fixes - Terrain";
@@ -106,6 +107,7 @@ namespace ValheimCommunityPatch {
             Patches.Correctness.SpawnAreaNullPrefabPatch.BindConfig,
             Patches.Correctness.ZdoLoadDuplicatePatch.BindConfig,
             Patches.Correctness.RemoveObjectsNrePatch.BindConfig,
+            Patches.Correctness.RemovedObjectTimerPatch.BindConfig,
             Patches.Correctness.EffectAreaPatch.BindConfig,
             Patches.Correctness.FuelLossPatch.BindConfig,
             Patches.Correctness.StationRefundPatch.BindConfig,
@@ -118,12 +120,15 @@ namespace ValheimCommunityPatch {
             Patches.Correctness.NegativeStaminaPatch.BindConfig,
             Patches.Correctness.ReceivedZdoDirtyPatch.BindConfig,
             Patches.Correctness.WaterColorSeamPatch.BindConfig,
+            Patches.Correctness.AshlandsGrassTintPatch.BindConfig,
             Patches.Correctness.WaterDepthRefreshPatch.BindConfig,
             Patches.Correctness.ObjectDbNonItemPatch.BindConfig,
             Patches.Correctness.TamedPatrolPointPatch.BindConfig,
             Patches.Correctness.MapAutoClosePatch.BindConfig,
             Patches.Correctness.BiomeSectorLookupPatch.BindConfig,
             Patches.Correctness.DeadInstancePatch.BindConfig,
+            Patches.Correctness.LostBundleLoadPatch.BindConfig,
+            Patches.Correctness.LocationLoadBreakPatch.BindConfig,
             Patches.Correctness.EquipmentTextureErrorPatch.BindConfig,
             Patches.Correctness.UnkillableCreaturePatch.BindConfig,
             Patches.Correctness.ClothWindShelterPatch.BindConfig,

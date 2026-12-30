@@ -1,9 +1,9 @@
 using HarmonyLib;
 
 namespace ValheimCommunityPatch.Patches.Correctness {
-    // The male and female armor stands list a pose effect with no prefab, so changing pose throws before the pose is saved or sent.
-    // Prefixes ArmorStand.Awake to drop the effect entries that have no prefab from that stand's own effect list.
-    // Armor stand poses are saved and shown to other players, and changing pose or placing an item no longer logs an error.
+    // The armor stands list a pose effect with no prefab, so changing pose throws before the pose is saved or sent.
+    // Prefixes ArmorStand.Awake to drop the entries without a prefab from that stand's effect list.
+    // Poses are saved and shown to other players, and changing one or placing an item no longer logs an error.
     [PatchSide(Side.Client)]
     [ModDisableable]
     [HarmonyPatch(typeof(ArmorStand))]

@@ -6,7 +6,7 @@ using UnityEngine;
 namespace ValheimCommunityPatch.Patches.Terrain {
     // An edit before a zone's saved compiler loads makes an empty spare, and the cleanup deletes across zones.
     // Prefixes GetAndCreateTerrainCompiler to spawn the saved compiler, and TryCleanInvalidTCs to clean per zone.
-    // Edits made right after arriving are kept, and a neighbouring zone's raised ground and paint are never wiped.
+    // Edits made right after arriving are kept, and a neighboring zone's raised ground and paint are never wiped.
     [PatchSide(Side.Both)]
     [ModDisableable]
     [HarmonyPatch(typeof(TerrainComp))]
@@ -20,7 +20,7 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                 "Fix Terrain Compiler Duplicates",
                 true,
                 "Keeps terrain edits made just after arriving in a zone, and stops a spare terrain compiler's " +
-                "cleanup wiping a neighbouring zone's edits, both of which cracked the ground along zone borders.");
+                "cleanup wiping a neighboring zone's edits, both of which cracked the ground along zone borders.");
         }
 
         private static readonly List<TerrainComp> Spares = new List<TerrainComp>();
@@ -111,12 +111,12 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                 if (__instance == null || __instance.IsDistantLod || __instance.m_terrainCompilerPrefab == null) { return; }
                 if (ZNetScene.instance == null || ZDOMan.instance == null) { return; }
 
-                Vector3 centre = __instance.transform.position;
-                if (TerrainComp.FindTerrainCompiler(centre) != null) { return; }
+                Vector3 center = __instance.transform.position;
+                if (TerrainComp.FindTerrainCompiler(center) != null) { return; }
 
                 Saved.Clear();
                 if (!FindSavedCompilers(__instance, Saved)) { return; }
-                Vector2s zone = ZoneSystem.GetZone(centre);
+                Vector2s zone = ZoneSystem.GetZone(center);
 
                 foreach (ZDO zdo in Saved) {
                     ZNetView view = ZNetScene.instance.FindInstance(zdo);
@@ -131,7 +131,7 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                 Saved.Clear();
 
                 // With several saved for the zone, the edit goes to the most edited, the one the cleanup keeps.
-                List<TerrainComp> found = TerrainComp.FindAllTerrainCompilers(centre);
+                List<TerrainComp> found = TerrainComp.FindAllTerrainCompilers(center);
                 if (found.Count == 0) { return; }
                 TerrainComp kept = found.OrderByDescending(tc => tc.m_operations).First();
                 if (found.Count > 1) {

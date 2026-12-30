@@ -47,7 +47,7 @@ namespace ValheimCommunityPatch.API {
         public static class FixIds {
             /// <summary>Fix Terrain Builder Throughput: runs the terrain build thread, and with it the terrain build hooks.</summary>
             public const string TerrainBuilderThroughput = "HeightmapBuilderThroughputPatch";
-            /// <summary>Fix Background Zone Pacing: paces ghost-zone generation, and honours <see cref="SkipGhostZones"/>.</summary>
+            /// <summary>Fix Background Zone Pacing: paces ghost-zone generation, and honors <see cref="SkipGhostZones"/>.</summary>
             public const string BackgroundZonePacing = "ZoneGenPacingPatch";
             /// <summary>Refund Rejected Station Items: asks the handlers added with <see cref="AddStationRefundHandler"/>.</summary>
             public const string StationRefund = "StationRefundPatch";
@@ -153,8 +153,6 @@ namespace ValheimCommunityPatch.API {
             return bound;
         }
 
-        // ---- Fix Status ----
-
         /// <summary>
         /// Every fix's id: the name of its patch class, stable from release to release. An empty
         /// list when the mod is not installed.
@@ -178,8 +176,6 @@ namespace ValheimCommunityPatch.API {
             return GetFixState(fixId) == FixStateActive;
         }
 
-        // ---- Turning Fixes Off ----
-
         /// <summary>
         /// True when <see cref="DisableFix"/> can turn this fix off while the game runs. A few
         /// cannot, mostly ones that rewrite the game's code as it starts and give the game's own
@@ -192,7 +188,7 @@ namespace ValheimCommunityPatch.API {
 
         /// <summary>
         /// Turns a fix off for the rest of the session, for a mod that does the same job itself.
-        /// The game's own behaviour applies in its place, from this call on, and the fix reads
+        /// The game's own behavior applies in its place, from this call on, and the fix reads
         /// <see cref="FixStateStoodDown"/>. It stays off until the game restarts; the server
         /// admin's config is not changed. Only this game process is affected: a client turning a
         /// fix off does not turn it off on the server, nor the other way round.
@@ -210,8 +206,6 @@ namespace ValheimCommunityPatch.API {
         public static bool DisableFix(string fixId, string reason = null) {
             return disableFix != null && disableFix(fixId, reason);
         }
-
-        // ---- Terrain Build Queue ----
 
         /// <summary>
         /// True when Valheim Community Patch's loop is the one the terrain build thread runs, so
@@ -277,8 +271,6 @@ namespace ValheimCommunityPatch.API {
             return submitFinishedTerrainBuild != null && submitFinishedTerrainBuild(data);
         }
 
-        // ---- Ghost Zones ----
-
         /// <summary>
         /// While true, the world owner generates no ghost zones: the ring of zones pre-generated
         /// around the host and every peer that nobody stands in yet. Zones players enter still
@@ -294,8 +286,6 @@ namespace ValheimCommunityPatch.API {
         public static bool SkipGhostZonesSupported {
             get { return isSkipGhostZonesSupported != null && isSkipGhostZonesSupported(); }
         }
-
-        // ---- Station Refunds ----
 
         /// <summary>
         /// Lets a mod that returns lost station items itself take over a refund, so the player does

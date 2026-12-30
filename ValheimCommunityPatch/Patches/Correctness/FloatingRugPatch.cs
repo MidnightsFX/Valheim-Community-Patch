@@ -7,9 +7,9 @@ using HarmonyLib;
 using UnityEngine;
 
 namespace ValheimCommunityPatch.Patches.Correctness {
-    // Rugs and carpets are drawn a few centimeters above the point they are placed at, so they hover over a flat floor, and a floor or ground drawn higher elsewhere under them shows through.
-    // Postfixes on Piece.Awake/OnDestroy, Heightmap.RebuildCollisionMesh and ZNetScene.Update rest a rug's drawn parts on the highest floor drawn anywhere under it once the floors around it stop changing; an UpdatePlacementGhost postfix does the same for the build preview.
-    // Rugs lie on the floor with nothing showing through: flat on wood floors and bare ground, on top of iron floors and of the higher of two floors they span.
+    // Rugs are drawn a few centimeters above their placement point, so they hover, or a higher floor shows through.
+    // Hooks on Piece, Heightmap, ZNetScene.Update and the build preview rest a rug on the highest floor drawn under it.
+    // Rugs lie on the floor with nothing showing through, also across two floors of different heights.
     // Provenance: Krosshair's Valheim Wire Patches, ported and reworked.
     [PatchSide(Side.Client)]
     [ModDisableable]
@@ -64,7 +64,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             public float Radius;
             // The rug's rectangle, in its own space. Pelts are cut out of it by their texture, so the whole
             // rectangle is measured.
-            public Vector3 Centre;
+            public Vector3 Center;
             public Vector3 Half;
         }
 
@@ -315,9 +315,9 @@ namespace ValheimCommunityPatch.Patches.Correctness {
 
             Vector3[] flat = new Vector3[children.Count];
             for (int i = 0; i < flat.Length; i++) { flat[i] = root.GetChild(children[i]).localPosition; }
-            Vector3 centre = new Vector3((min.x + max.x) * 0.5f, 0f, (min.z + max.z) * 0.5f);
+            Vector3 center = new Vector3((min.x + max.x) * 0.5f, 0f, (min.z + max.z) * 0.5f);
             Vector3 half = new Vector3(max.x - min.x, 0f, max.z - min.z) * 0.5f;
-            Vector3[] samples = Grid(centre, half);
+            Vector3[] samples = Grid(center, half);
             float radius = 0f;
             foreach (Vector3 p in samples) { radius = Mathf.Max(radius, p.magnitude); }
             return new Shape {
@@ -326,7 +326,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 Drop = Mathf.Max(0f, min.y - Gap),
                 Samples = samples,
                 Radius = radius,
-                Centre = centre,
+                Center = center,
                 Half = half,
             };
         }
@@ -349,7 +349,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         }
 
         // The rug's own point, where the game placed it, and a grid over its rectangle, edges included.
-        private static Vector3[] Grid(Vector3 centre, Vector3 half) {
+        private static Vector3[] Grid(Vector3 center, Vector3 half) {
             int nx = Mathf.CeilToInt(half.x * 2f / Spacing) + 1;
             int nz = Mathf.CeilToInt(half.z * 2f / Spacing) + 1;
             Vector3[] points = new Vector3[nx * nz + 1];
@@ -357,7 +357,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 for (int j = 0; j < nz; j++) {
                     float fx = nx == 1 ? 0f : i * 2f / (nx - 1) - 1f;
                     float fz = nz == 1 ? 0f : j * 2f / (nz - 1) - 1f;
-                    points[i * nz + j] = new Vector3(centre.x + half.x * fx, 0f, centre.z + half.z * fz);
+                    points[i * nz + j] = new Vector3(center.x + half.x * fx, 0f, center.z + half.z * fz);
                 }
             }
             return points;
@@ -413,7 +413,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             Vector3 origin = heightmap.transform.position - new Vector3(1f, 0f, 1f) * (heightmap.m_width * scale * 0.5f);
             float y = root.position.y;
 
-            Vector3 c = shape.Centre, h = shape.Half;
+            Vector3 c = shape.Center, h = shape.Half;
             Corners[0] = new Vector3(c.x - h.x, 0f, c.z - h.z);
             Corners[1] = new Vector3(c.x + h.x, 0f, c.z - h.z);
             Corners[2] = new Vector3(c.x + h.x, 0f, c.z + h.z);

@@ -23,8 +23,6 @@ namespace ValheimCommunityPatch {
                 advanced: true);
         }
 
-        // ---- the consolidated visit ----------------------------------------------------------
-
         // Registries on this path key on GetInstanceID(), resolved once here, not on the object, whose
         // Equals is a native call on every probe. Unity may reuse an id once its object is gone, so each
         // registry removes its entry in these postfixes and clears on ZNetScene.Shutdown. GetInstanceID()
@@ -58,8 +56,6 @@ namespace ValheimCommunityPatch {
                 PieceRenderBatchPatch.OnPieceDestroyed(id);
             }
         }
-
-        // ---- the instrument ------------------------------------------------------------------
 
         // Read once a frame into a field so the hot paths above test a bool, not a ConfigEntry.
         private static bool _statsOn;

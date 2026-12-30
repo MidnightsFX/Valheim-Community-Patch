@@ -86,9 +86,9 @@ namespace ValheimCommunityPatch.Patches.Terrain {
             return PatchHelper.ReplaceCalls(instructions, FindGetMask(readPaint), readPaint, "TerrainComp.PaintCleared", patched: original);
         }
 
-        // spread copies a painted border texel into the neighbour's compiler and pokes its heightmap, which
-        // then reads that array, so the neighbour would paint over the copy. Recorded texels return their value
-        // from before the edit; spread still syncs the neighbours, so every copy ends one application deep.
+        // spread copies a painted border texel into the neighbor's compiler and pokes its heightmap, which
+        // then reads that array, so the neighbor would paint over the copy. Recorded texels return their value
+        // from before the edit; spread still syncs the neighbors, so every copy ends one application deep.
         private static Color ReadPaint(Heightmap hmap, TerrainComp tc, int x, int y, int index) {
             for (int i = 0; i < Records.Count; i++) {
                 if (Records[i].Index == index && ReferenceEquals(Records[i].Comp, tc)) { return Records[i].Before; }
@@ -104,7 +104,7 @@ namespace ValheimCommunityPatch.Patches.Terrain {
             return tc.m_paintMask[index];
         }
 
-        // Called by spread just before it writes the neighbour's texel. Only the first write of an
+        // Called by spread just before it writes the neighbor's texel. Only the first write of an
         // edit is kept: at a corner, later zones spread over values this edit already produced.
         private static void RecordSpread(TerrainComp target, int index) {
             if (Enabled == null || !Enabled.Value) { return; }
@@ -159,14 +159,14 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                 Logger.LogWarning(
                     "TerrainComp.PaintCleared no longer has exactly one 'spread' local function, so " +
                     "'Fix Terrain Paint Doubling' is inactive. A Valheim update has most likely changed " +
-                    "how terrain paint reaches neighbouring zones.");
+                    "how terrain paint reaches neighboring zones.");
                 return false;
             }
 
             [HarmonyTargetMethod]
             private static MethodBase TargetMethod() => FindLocalFunction("spread");
 
-            // Inserts RecordSpread(neighbour, index) ahead of `neighbour.m_modifiedPaint[index] = true`,
+            // Inserts RecordSpread(neighbor, index) ahead of `neighbor.m_modifiedPaint[index] = true`,
             // the first of spread's two writes, reusing the two locals that statement loads.
             [HarmonyTranspiler]
             [HarmonyPriority(Priority.Last)]
@@ -184,16 +184,16 @@ namespace ValheimCommunityPatch.Patches.Terrain {
 
                 if (found != 1 || !codes[site - 1].IsLdloc() || !codes[site + 1].IsLdloc()) {
                     PatchHelper.LogStandDown(
-                        "TerrainComp.PaintCleared spread", $"expected one neighbour paint write, found {found}", original,
+                        "TerrainComp.PaintCleared spread", $"expected one neighbor paint write, found {found}", original,
                         "'Fix Terrain Paint Doubling' is inactive");
                     return instructions;
                 }
 
-                CodeInstruction loadNeighbour = codes[site - 1];
+                CodeInstruction loadNeighbor = codes[site - 1];
                 CodeInstruction loadIndex = codes[site + 1];
 
-                CodeInstruction first = new CodeInstruction(loadNeighbour.opcode, loadNeighbour.operand);
-                loadNeighbour.MoveLabelsTo(first);
+                CodeInstruction first = new CodeInstruction(loadNeighbor.opcode, loadNeighbor.operand);
+                loadNeighbor.MoveLabelsTo(first);
 
                 codes.InsertRange(site - 1, new[] {
                     first,

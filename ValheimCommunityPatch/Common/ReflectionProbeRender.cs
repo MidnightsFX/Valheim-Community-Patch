@@ -5,16 +5,11 @@ namespace ValheimCommunityPatch {
 #pragma warning restore IDE0130
 
     /// <summary>
-    /// Has ReflectionUpdate render a probe on its next Update, or takes one it has just rendered, and
-    /// shows the capture at full size as soon as it finishes, instead of growing it in over the
-    /// transition. Shared by Fix Lighting
-    /// After Teleport and Fix Lightning Flash Lighting, and driven from the Update hook in
-    /// TeleportLightingPatch.
+    /// Renders a reflection probe now and shows it at full size, instead of growing it in. Shared by Fix
+    /// Lighting After Teleport and Fix Lightning Flash Lighting; driven from TeleportLightingPatch.
     /// </summary>
     /// <remarks>
-    /// Nothing is held in the game object: Force only sets the timer that vanilla puts back to 0 when
-    /// it renders, and the window writes the box size that vanilla rewrites on every frame it passes
-    /// its own gate, so a turn-off, an instance change or a crash leaves nothing to restore.
+    /// Writes only values vanilla rewrites itself (the timer and the box size), so there is nothing to restore.
     /// </remarks>
     internal static class ReflectionProbeRender {
         // Vanilla's full box, which Update grows towards as Pow(timer / transition, power).

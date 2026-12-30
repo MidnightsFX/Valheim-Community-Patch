@@ -94,8 +94,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             return CloneTemplate(template, prefab, position, rotation, parent);
         }
 
-        // ---- templates ---------------------------------------------------------------------------
-
         internal sealed class Template {
             internal GameObject Asset;
             internal SoftReference<GameObject> Prefab;
@@ -183,8 +181,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
             if (template.LocationTarget != null) { template.LocationTarget.m_biome = template.LocationSource.m_biome; }
         }
-
-        // ---- building, between frames -------------------------------------------------------------
 
         [HarmonyPatch(typeof(MonoUpdaters), "LateUpdate")]
         internal static class DriverHook {
@@ -493,8 +489,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
         }
 
-        // ---- verification --------------------------------------------------------------------------
-
         private const int MaxDifferencesLogged = 5;
 
         private static GameObject VerifiedVanilla(Template template, SoftReference<GameObject> prefab, Vector3 position, Quaternion rotation, Transform parent) {
@@ -612,10 +606,10 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static void ScanReferences(GameObject root, HashSet<GameObject> skip, Action<Component, string, Object, GameObject> found) {
             Transform top = root.transform;
 
-            foreach (MonoBehaviour behaviour in root.GetComponentsInChildren<MonoBehaviour>(true)) {
-                if (behaviour == null || IsSkipped(behaviour.transform, top, skip)) { continue; }
+            foreach (MonoBehaviour behavior in root.GetComponentsInChildren<MonoBehaviour>(true)) {
+                if (behavior == null || IsSkipped(behavior.transform, top, skip)) { continue; }
 
-                ScanFields(behaviour, behaviour, behaviour.GetType(), 0, found);
+                ScanFields(behavior, behavior, behavior.GetType(), 0, found);
             }
 
             foreach (LODGroup group in root.GetComponentsInChildren<LODGroup>(true)) {

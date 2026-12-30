@@ -6,9 +6,9 @@ using HarmonyLib;
 using UnityEngine;
 
 namespace ValheimCommunityPatch.Patches.Correctness {
-    // Chopping, mining, hits and kills are counted on the object's owner, and only for the owner, so in someone else's area they count for nobody.
-    // Transpiles the tree, log and rock damage handlers and prefixes creature hits and deaths to send the counts to the attacker's client once a second.
-    // Every player gets the stats for what they chop, mine, hit and kill, and for the cooked food they take, whoever owns the area.
+    // Chopping, mining, hits and kills are counted on the object's owner, and only when the owner did them.
+    // Hooks on the tree, log, rock and creature damage handlers send the counts to the attacker's client once a second.
+    // Every player gets the stats for their own work, and for the cooked food they take, whoever owns the area.
     [PatchSide(Side.Both)]
     [ModDisableable]
     [HarmonyPatch]

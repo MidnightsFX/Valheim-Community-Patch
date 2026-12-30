@@ -11,7 +11,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
     [ModDisableable]
     [HarmonyPatch(typeof(VisEquipment))]
     internal static class VisEquipmentRefreshPatch {
-        // ---- 1. Skin and hair color ------------------------------------------------------------
 
         /// <summary>Everything UpdateColors reads; a match means it would write what it wrote last time.</summary>
         internal struct ColorState {
@@ -130,8 +129,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             [HarmonyPostfix]
             private static void Postfix(VisEquipment __instance) => Applied.Remove(__instance);
         }
-
-        // ---- 2. Equipment field reads -----------------------------------------------------------
 
         private static ZDO _scopeZdo;
         private static BinarySearchDictionary<int, int> _scopeTable;

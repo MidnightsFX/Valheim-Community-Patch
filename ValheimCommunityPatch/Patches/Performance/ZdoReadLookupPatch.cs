@@ -42,7 +42,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
         }
 
-        // ---- Single-lookup replacements. Signatures match ZDOHelper's exactly. -------------------
+        // Single-lookup replacements; the signatures match ZDOHelper's exactly.
         // Behavior matches too, down to a present-but-null table throwing the same NullReferenceException.
 
         private static TType GetValueOrDefault<TType>(
@@ -70,8 +70,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             IDictionary<TKey, TValue> container, TKey zid, TValue defaultValue) {
             return container.TryGetValue(zid, out TValue value) ? value : defaultValue;
         }
-
-        // ---- The swap ---------------------------------------------------------------------------
 
         private static readonly Dictionary<MethodInfo, MethodInfo> Replacements = BuildReplacements();
 

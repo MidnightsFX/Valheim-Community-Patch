@@ -66,20 +66,12 @@ namespace ValheimCommunityPatch {
     /// LOD class and snow step, built on a worker thread and swapped in whole.
     /// </summary>
     /// <remarks>
-    /// Each cell has a two-level LODGroup whose switch and cull heights are the median of its pieces'
-    /// own, scaled from piece size to cell size. A piece's LOD0 goes into the near level and its LOD1
-    /// into the far level; a piece with a single level is in both, since its LOD0 lasts until its cull;
-    /// renderers outside any LOD level go into meshes that are never culled by distance. Grausten's
-    /// per-piece _UVOffset is added to uv0, which is exactly what the shader does with it, and a
-    /// piece's snow is carried as one of eight steps by the merged renderer's property block.
+    /// The two LOD levels switch and cull at the median of the pieces' own heights, scaled to the cell. A
+    /// piece with one level is in both, and renderers outside any level are never culled by distance.
+    /// Grausten's _UVOffset is added to uv0, as its shader does, and snow comes in eight steps.
     ///
-    /// A piece is taken out for a moment (hover highlight, Ashlands glow) or for good (destroyed) by
-    /// zeroing its index ranges, so the cell does not have to be rebuilt first; the whole index list
-    /// is re-sent once per frame, which every driver takes.
-    ///
-    /// Zones stream pieces in and out a few at a time as the player moves, so a cell is rebuilt only
-    /// for pieces added, once the additions have stopped; a piece that leaves just stays zeroed, and the
-    /// cell is rebuilt to drop it only once it holds more zeroed pieces than live ones and has been quiet.
+    /// Zeroing a piece's index ranges takes it out without a rebuild. A cell is rebuilt for added pieces once
+    /// additions stop, since zones stream in a few at a time, and for removed ones only when most are gone.
     /// </remarks>
     internal sealed class PieceMerge {
         internal const int MaxVertices = 65000;
@@ -264,13 +256,16 @@ namespace ValheimCommunityPatch {
                 cell.LastBuild = now;
                 cell.Build = b;
                 _building.Add(b);
-                ThreadPool.QueueUserWorkItem(_ => b.Run());
+                RunOnWorker(b);
             }
             foreach (PieceCell cell in _empty) {
                 DestroyCellObjects(cell);
                 _cells.Remove(cell.Key);
             }
         }
+
+        // Its own method: a lambda in Tick's loop would allocate its closure for every cell, every frame.
+        private static void RunOnWorker(PieceBuild build) => ThreadPool.QueueUserWorkItem(_ => build.Run());
 
         // Pieces still arriving keep a cell waiting, so a zone loading in is built once; pieces not yet in a
         // mesh are drawn by their own renderers meanwhile.

@@ -100,7 +100,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             // A dedicated server has no local player, so it would always look like a loading screen.
             ZNet net = ZNet.instance;
             if (net == null || RunMode.IsDedicated) { return false; }
-            if (!InLoadingScreen()) { return false; }
+            if (!RunMode.InLoadingScreen()) { return false; }
 
             // Before the spawn point is chosen the reference is still the origin; vanilla's walk
             // there is wasted work either way, and no faster version of it is wanted.
@@ -114,10 +114,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             distance = zoneSystem.m_simulationDistance;
             return distance.NearSimulationDistance > 0;
         }
-
-        // ZNetScene.InLoadingScreen is a private instance method; replicated as in ZoneDiffRemovalPatch.
-        private static bool InLoadingScreen() =>
-            Player.m_localPlayer == null || Player.m_localPlayer.IsTeleporting();
 
         private static void BuildRing(ZoneSystem zoneSystem, Vector2s center, SimulationDistance distance) {
             int near = distance.NearSimulationDistance;

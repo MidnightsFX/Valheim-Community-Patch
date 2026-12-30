@@ -28,7 +28,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 ValConfig.SectionCorrectness,
                 "Map Auto-Close Boss Range",
                 100f,
-                "How close, in metres, a boss must be for a world key change to close your map as vanilla does. " +
+                "How close, in meters, a boss must be for a world key change to close your map as vanilla does. " +
                 "The default is the boss health bar's range; 0 never closes it.",
                 false, 0f, 1000f);
         }

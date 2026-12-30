@@ -43,8 +43,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
         private static readonly FixSwitch ApiSwitch = FixRegistry.SwitchOf(typeof(MisterCachePatch));
 
-        // ---- snapshot maintenance ----------------------------------------------------------
-
         [HarmonyPostfix]
         [HarmonyPatch("OnEnable")]
         private static void OnEnablePostfix() => _mistersDirty = true;
@@ -124,8 +122,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 };
             }
         }
-
-        // ---- mister queries ------------------------------------------------------------------
 
         // The comparisons mirror vanilla's. ComfyMods' Dramamist patches different methods and composes
         // with these.
@@ -211,8 +207,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
             return false;
         }
-
-        // ---- demister queries ----------------------------------------------------------------
 
         [HarmonyPatch(typeof(ParticleMist))]
         internal static class DemisterQueryHooks {

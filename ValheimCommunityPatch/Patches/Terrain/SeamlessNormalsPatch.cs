@@ -42,7 +42,7 @@ namespace ValheimCommunityPatch.Patches.Terrain {
         private static Vector3[] s_normals = new Vector3[0];
         private static Vector4[] s_tangents = new Vector4[0];
 
-        // World heights of a map and a one-vertex rim taken from its neighbours, (stride + 2) square.
+        // World heights of a map and a one-vertex rim taken from its neighbors, (stride + 2) square.
         private static float[] s_grid = new float[0];
         private static float[] s_heights = new float[0];
 
@@ -154,9 +154,9 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                     return;
                 }
 
-                // Each rebuilt map plus its four neighbours. Zones are built at the frontier of
-                // the loaded area, so a new zone rarely has all its neighbours yet; what it does
-                // do is complete the neighbour set of the zone behind it, which had kept vanilla
+                // Each rebuilt map plus its four neighbors. Zones are built at the frontier of
+                // the loaded area, so a new zone rarely has all its neighbors yet; what it does
+                // do is complete the neighbor set of the zone behind it, which had kept vanilla
                 // normals for exactly that reason and would otherwise stay that way.
                 RebuiltScratch.Clear();
                 AffectedScratch.Clear();
@@ -168,10 +168,10 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                     AffectedScratch.Add(hmap);
 
                     float zoneSize = hmap.m_width * hmap.m_scale;
-                    AddNeighbour(hmap, -zoneSize, 0f);
-                    AddNeighbour(hmap, zoneSize, 0f);
-                    AddNeighbour(hmap, 0f, -zoneSize);
-                    AddNeighbour(hmap, 0f, zoneSize);
+                    AddNeighbor(hmap, -zoneSize, 0f);
+                    AddNeighbor(hmap, zoneSize, 0f);
+                    AddNeighbor(hmap, 0f, -zoneSize);
+                    AddNeighbor(hmap, 0f, zoneSize);
                 }
 
                 Dirty.Clear();
@@ -180,7 +180,7 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                     if (TryApplyNormals(hmap)) { continue; }
 
                     // A rebuilt map that bailed kept vanilla's normals, but its tangents were
-                    // wiped by the rebuild and deferred to us. A neighbour that bailed was not
+                    // wiped by the rebuild and deferred to us. A neighbor that bailed was not
                     // rebuilt and keeps its tangents.
                     if (RebuiltScratch.Contains(hmap)) { ApplyFallbackTangents(hmap); }
                 }
@@ -189,9 +189,9 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                 AffectedScratch.Clear();
             }
 
-            private static void AddNeighbour(Heightmap origin, float dx, float dz) {
-                Heightmap neighbour = FindNeighbour(origin, dx, dz);
-                if (neighbour != null) { AffectedScratch.Add(neighbour); }
+            private static void AddNeighbor(Heightmap origin, float dx, float dz) {
+                Heightmap neighbor = FindNeighbor(origin, dx, dz);
+                if (neighbor != null) { AffectedScratch.Add(neighbor); }
             }
         }
 
@@ -232,10 +232,10 @@ namespace ValheimCommunityPatch.Patches.Terrain {
             if (mesh.vertexCount != stride * stride) { return false; }
 
             float zoneSize = width * hmap.m_scale;
-            Heightmap west = FindNeighbour(hmap, -zoneSize, 0f);
-            Heightmap east = FindNeighbour(hmap, zoneSize, 0f);
-            Heightmap south = FindNeighbour(hmap, 0f, -zoneSize);
-            Heightmap north = FindNeighbour(hmap, 0f, zoneSize);
+            Heightmap west = FindNeighbor(hmap, -zoneSize, 0f);
+            Heightmap east = FindNeighbor(hmap, zoneSize, 0f);
+            Heightmap south = FindNeighbor(hmap, 0f, -zoneSize);
+            Heightmap north = FindNeighbor(hmap, 0f, zoneSize);
 
             if (west == null || east == null || south == null || north == null) { return false; }
             if (hmap.m_heights.Count != stride * stride) { return false; }
@@ -294,8 +294,8 @@ namespace ValheimCommunityPatch.Patches.Terrain {
 
         // Heights are relative to each heightmap's own transform, so every value gets its map's world
         // offset. Adjacent heightmaps share their boundary vertices: this map's vertex `width` is the east
-        // neighbour's vertex 0, so one step past our edge is the neighbour's vertex 1 and one step before
-        // it is the west neighbour's vertex width-1. A central difference never asks for a diagonal, so
+        // neighbor's vertex 0, so one step past our edge is the neighbor's vertex 1 and one step before
+        // it is the west neighbor's vertex width-1. A central difference never asks for a diagonal, so
         // the rim's corners stay unused.
         private static void FillGrid(
             Heightmap hmap, Heightmap west, Heightmap east, Heightmap south, Heightmap north,
@@ -371,19 +371,19 @@ namespace ValheimCommunityPatch.Patches.Terrain {
         }
 
         // Zone heightmaps are exactly zoneSize apart, so offsetting by that lands on the
-        // neighbour's centre.
-        private static Heightmap FindNeighbour(Heightmap hmap, float dx, float dz) {
-            Heightmap neighbour = Heightmap.FindHeightmap(hmap.transform.position + new Vector3(dx, 0f, dz));
+        // neighbor's center.
+        private static Heightmap FindNeighbor(Heightmap hmap, float dx, float dz) {
+            Heightmap neighbor = Heightmap.FindHeightmap(hmap.transform.position + new Vector3(dx, 0f, dz));
 
-            if (neighbour == null || neighbour == hmap || neighbour.IsDistantLod) { return null; }
-            if (neighbour.m_width != hmap.m_width || neighbour.m_scale != hmap.m_scale) { return null; }
+            if (neighbor == null || neighbor == hmap || neighbor.IsDistantLod) { return null; }
+            if (neighbor.m_width != hmap.m_width || neighbor.m_scale != hmap.m_scale) { return null; }
 
             // Not built yet: a mod can defer the build past OnEnable (Fires Ghetto Networking's Spread Terrain
             // Rebuilds), and GetHeight checks the grid coordinates but not the list behind them. The build's own
             // rebuild later marks the map dirty, which redoes the maps around it.
-            if (!HeightmapSampling.IsBuilt(neighbour)) { return null; }
+            if (!HeightmapSampling.IsBuilt(neighbor)) { return null; }
 
-            return neighbour;
+            return neighbor;
         }
     }
 }

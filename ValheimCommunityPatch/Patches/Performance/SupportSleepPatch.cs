@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace ValheimCommunityPatch.Patches.Performance {
     // Fix Idle Support Checks: UpdateSupport re-validates every piece's support cache each visit, costly in big bases.
-    // A prefix skips UpdateSupport until ClearCachedSupport or a neighbour's arrival, death or support change wakes it.
+    // A prefix skips UpdateSupport until ClearCachedSupport or a neighbor's arrival, death or support change wakes it.
     // Large bases stop spending their wear updates re-proving support that has not changed.
     //
     // Fix Idle Wear Visits: WearNTearUpdater runs every loaded piece's UpdateWear even when none of its inputs changed.
@@ -42,7 +42,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 ValConfig.SectionPerformance,
                 "Support Change Threshold",
                 0.01f,
-                "How far a piece's support must move, in support points, before its neighbours re-check " +
+                "How far a piece's support must move, in support points, before its neighbors re-check " +
                 "theirs; the default is far below the 10 points the weakest material needs to stand. " +
                 "0 restores the exact comparison.",
                 advanced: true,
@@ -53,7 +53,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 ValConfig.SectionPerformance,
                 "Settled Piece Patience",
                 3,
-                "How many identical support re-checks in a row let a piece see a neighbour's small drift " +
+                "How many identical support re-checks in a row let a piece see a neighbor's small drift " +
                 "late. Building, destroying, damage, repairs and terrain edits always wake it at once; " +
                 "0 turns this off.",
                 advanced: true,
@@ -69,21 +69,16 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 advanced: true);
         }
 
-        // Wakes per piece are rare events; the streak cap is the hygiene net for signals no wake
-        // models. At a saturated updater cycle this bounds unnoticed staleness to a few minutes, on
-        // a value that only goes stale if a mod moves built pieces.
+        // Bounds how stale a value can get, a few minutes at most, if a mod moves built pieces without a wake.
         private const int MaxSkipStreak = 9;
 
-        // No point counting quiet runs past the threshold's ceiling.
+        // The threshold setting's ceiling.
         private const int QuietRunsCap = 16;
 
-        // Coarse world grid of support envelopes, XZ plane. 8 m cells: a piece's envelope spans
-        // 1-4 cells, so waking a neighbourhood touches a handful of short lists.
+        // Grid of support envelopes in the XZ plane; one spans 1 to 4 cells of 8 m.
         private const float CellSize = 8f;
 
-        // Wake box for pieces that never built an envelope (SetupColliders is lazy): covers the
-        // collider reach of the largest building pieces from their origin; the sleeping side's own
-        // registered envelope supplies the other half of the overlap.
+        // Collider reach of the largest building pieces, for ones with no envelope yet (SetupColliders is lazy).
         private const float FallbackWakeRadius = 5f;
 
         internal sealed class PieceState {
@@ -91,23 +86,19 @@ namespace ValheimCommunityPatch.Patches.Performance {
             public bool m_dirty;
             public int m_skips;
 
-            // The last value a real recompute produced, and whether there has been one. This is
-            // the truth the stored support should hold; see SkipOutOfAreaStamp.
+            // What the last real recompute produced, which the stored support should hold; see SkipOutOfAreaStamp.
             public bool m_hasRealSupport;
             public float m_realSupport;
 
-            // Backoff bookkeeping. m_quietRuns counts consecutive RAN recomputes that produced
-            // the same value - empirical evidence the piece is not moving - and m_strongWake
-            // records that the wake it is carrying was a structural event rather than a
-            // neighbour's value drifting. See MayDeferWeakWake.
+            // Recomputes in a row that gave the same value, and whether the pending wake is a structural event
+            // rather than a neighbor's drift. See MayDeferWeakWake.
             public int m_quietRuns;
             public bool m_strongWake;
 
-            // The grid cells this piece is registered in, so a dirty transition can adjust their
-            // clean counts without a lookup. Null while unregistered.
+            // The grid cells holding this piece; null while unregistered.
             public Cell[] m_cells;
 
-            // Wear-sleep bookkeeping (see the wear-visit sleep section below).
+            // For the wear visit; see WearBlockReason.
             public bool m_wetSleepable;    // last ran visit found it roofed and dry (may sleep while wet)
             public bool m_wearWake;        // damage/repair/roof-change; next visit must run
             public bool m_geoCached;       // position captured (static pieces, captured once)
@@ -117,33 +108,27 @@ namespace ValheimCommunityPatch.Patches.Performance {
         }
 
         private struct Envelope {
-            // The state object registration stamped into this piece's grid entries. Keeping it
-            // here is what lets Unregister find them by identity without depending on the piece
-            // still being in States - i.e. without the order of the two removals in OnDestroy
-            // being load bearing.
+            // Kept here so Unregister can find the grid entries whichever of the two maps OnDestroy cleared first.
             public PieceState m_state;
             public int m_x0, m_z0, m_x1, m_z1;
             public float m_minX, m_minZ, m_maxX, m_maxZ;
             public float m_minY, m_maxY;
         }
 
-        // Entries carry the envelope and the piece's state object so a wake reads floats and sets
-        // a bool straight from the cell array, with no dictionary probe per candidate. The state
-        // reference doubles as the entry's identity for removal.
+        // Carries the envelope and state so a wake needs no dictionary probe; the state is also the entry's identity.
         internal struct GridEntry {
             public PieceState m_state;
             public float m_minX, m_minZ, m_maxX, m_maxZ;
             public float m_minY, m_maxY;
         }
 
-        // A bare array plus a count rather than a List: the wake scan walks these in their
-        // thousands, and List's indexer copies the struct out through a bounds-checked call.
+        // An array and a count, not a List, whose indexer copies the struct out through a bounds-checked call:
+        // a wake scan reads thousands of these.
         internal sealed class Cell {
             public GridEntry[] m_entries = new GridEntry[4];
             public int m_count;
 
-            // How many entries belong to a piece that is not already dirty. A wake can only
-            // change a clean piece, so a cell at zero is skipped whole.
+            // Entries not already dirty. Only those can be woken, so a cell at zero is skipped whole.
             public int m_clean;
 
             public void Add(GridEntry entry) {
@@ -154,16 +139,14 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 m_entries[m_count++] = entry;
             }
 
-            // Order within a cell means nothing, so removal is a swap with the tail. The vacated
-            // slot is cleared so a removed piece's state is not held live by the array.
+            // A swap with the tail; the vacated slot is cleared so it does not keep a removed piece's state alive.
             public void RemoveAt(int index) {
                 m_entries[index] = m_entries[--m_count];
                 m_entries[m_count] = default(GridEntry);
             }
         }
 
-        // One destroy's wake, captured as a box because the piece's envelope is unregistered and
-        // its transform gone microseconds later; the sweep itself runs at the flush.
+        // A box, because the envelope and transform are gone by the time the flush sweeps.
         private struct WakeBox {
             public float m_minX, m_minZ, m_maxX, m_maxZ;
             public float m_minY, m_maxY;
@@ -208,8 +191,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static float _statsSince;
         private static long _statVisits, _statFirstCompute, _statIdentical;
 
-        // Changes bucketed relative to the piece's material maximum, which runs from 100 (wood)
-        // to 5000 (ancient), so one absolute number would not mean the same thing on both.
+        // Relative to the material's maximum, which runs from 100 (wood) to 5000 (ancient).
         private static long _statRelTenth, _statRelOne, _statRelTen, _statRelHuge;
         private static long _statWaves, _wakeCandidates, _wakeWoken, _wakeCellsSkipped;
 
@@ -220,9 +202,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static long _statLeftMax, _statReachedMax;
         private static long _statWeakDeferred;
 
-        // Re-runs one recompute in ProbeInterval's bound boxes into a larger buffer to report how
-        // often vanilla's fixed 128-collider overlap buffer would have truncated. Costs a real
-        // physics query, hence the sampling.
+        // One recompute in ProbeInterval re-runs its overlap query with a larger buffer, to report how often
+        // vanilla's 128-collider buffer truncates. Sampled because it is a real physics query.
         private const int ProbeInterval = 32;
         private static readonly Collider[] ProbeBuffer = new Collider[512];
         private static int _probeCountdown;
@@ -261,9 +242,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
             ClearWakeStats();
         }
 
-        /// Re-runs this piece's bound boxes into a buffer four times vanilla's, purely to learn
-        /// how many colliders were really in them. Same boxes, same layer mask, so a result at or
-        /// above vanilla's array length is a box vanilla truncated.
+        // Same boxes and layer mask as vanilla with four times the buffer, so a result at or above vanilla's
+        // array length is a box vanilla truncated.
         private static void ProbeOverlapLimit(WearNTear piece) {
             List<WearNTear.BoundData> bounds = piece.m_bounds;
             if (bounds == null || WearNTear.s_rayMask == 0) { return; }
@@ -318,12 +298,10 @@ namespace ValheimCommunityPatch.Patches.Performance {
             public bool m_predictedSkip;
         }
 
-        /// The ONLY place m_dirty is written. The per-cell clean counts are exact only if every
-        /// transition passes through here.
+        // The only writer of m_dirty: the cells' clean counts are exact only if every transition passes here.
         private static void SetDirty(PieceState state, bool dirty, bool strong = false) {
-            // Before the early-out on purpose: a strong wake arriving at an already-dirty piece
-            // still has to upgrade it, or a destroy landing on a piece a neighbour's drift had
-            // already flagged would be deferred as if it were the drift.
+            // Before the early-out: a destroy reaching a piece already dirty from a neighbor's drift must still
+            // upgrade the wake, or it would be deferred as drift.
             if (dirty && strong) { state.m_strongWake = true; }
 
             if (state.m_dirty == dirty) { return; }
@@ -346,12 +324,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
             return state;
         }
 
-        // ---- the sleep decision --------------------------------------------------------------
-
-        // Returns 0 when the support check may sleep, else the index of the first failing
-        // condition, so the verify summary can say why skips did not happen. "dirty" is split
-        // because a strong wake means the piece must run, while an unsettled piece is one the
-        // backoff would release if only its history were flatter.
+        // 0 when the support check may sleep, else the first failing condition, for the verify summary. Dirty is
+        // split into wakes that must run and ones the backoff would defer.
         private static readonly string[] SupportBlockNames = {
             "sleepable", "support-cold", "dirty-structural", "streak-cap", "unsupported",
             "dirty-unsettled",
@@ -366,12 +340,9 @@ namespace ValheimCommunityPatch.Patches.Performance {
             return 0;
         }
 
-        /// The one heuristic in this class. In a large base the recalculation wave is continuous
-        /// while anything streams, so the exact predicate almost never fires, yet most of the
-        /// recomputes it forces land on the same value. A piece that has produced the same value
-        /// several times running may defer a weak wake (a neighbour's value drifted). Structural
-        /// wakes set m_strongWake and are never deferred, MaxSkipStreak caps the staleness, and
-        /// any real change resets the quiet run. Threshold 0 restores the exact predicate.
+        // The one heuristic here. While anything streams in, a large base keeps recomputing support that comes out
+        // the same, so a piece with several identical results running may defer a neighbor's drift. Structural wakes
+        // are never deferred, MaxSkipStreak caps the staleness, and threshold 0 turns the heuristic off.
         private static bool MayDeferWeakWake(PieceState state) {
             if (state.m_strongWake) { return false; }
 
@@ -379,7 +350,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             return threshold > 0 && state.m_quietRuns >= threshold;
         }
 
-        // Support is a pure function of a piece's neighbourhood, so a computed piece may skip this until
+        // Support is a pure function of a piece's neighborhood, so a computed piece may skip this until
         // woken. A skipped call leaves vanilla's four parallel cache lists untouched, so they stay in step.
         // First, so the value it remembers is the one from before the visit. A mod whose prefix replaces
         // UpdateSupport (ValheimPerformanceOptimizations) has written its answer by the time a later
@@ -451,12 +422,12 @@ namespace ValheimCommunityPatch.Patches.Performance {
             if (state == null || __state.m_skipped) { return; }
 
             // Vanilla ran to completion: this piece's answer is now current. The marker tells
-            // the UpdateWear guard below that any support change this call was handled here.
+            // UpdateWearPostfix that any support change this call was handled here.
             _supportHandledFor = __instance;
             float delta = __instance.m_support - __state.m_prevSupport;
             if (delta < 0f) { delta = -delta; }
 
-            // A tolerance so a neighbour's last-decimal drift does not keep the wave alive; the
+            // A tolerance so a neighbor's last-decimal drift does not keep the wave alive; the
             // piece still stores the exact value, only the notification is gated.
             float epsilon = WakeEpsilon != null ? WakeEpsilon.Value : 0f;
             bool changed = epsilon > 0f ? delta > epsilon : delta != 0f;
@@ -489,8 +460,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 Logger.LogError(
                     $"Support sleep verify: DIVERGED on '{__instance.name}' - predicted quiet, " +
                     $"but support changed {__state.m_prevSupport} -> {__instance.m_support}. " +
-                    "A wake signal is missing. Please report this - leave 'Fix Idle Support " +
-                    "Checks' off until it is understood.");
+                    "A wake signal is missing. Please report this - leave 'Verify Support " +
+                    "Sleep' on until it is understood.");
             }
 
             state.m_computed = true;
@@ -505,14 +476,14 @@ namespace ValheimCommunityPatch.Patches.Performance {
             if (changed) { state.m_quietRuns = 0; }
             else if (state.m_quietRuns < QuietRunsCap) { state.m_quietRuns++; }
 
-            // The relaxation wave: a changed value is exactly the event neighbours must see.
+            // The relaxation wave: a changed value is exactly the event neighbors must see.
             if (changed) {
                 if (_statsOn) { _statWaves++; }
 
-                // A neighbour's value moving is the WEAK signal: it is what the backoff above is
+                // A neighbor's value moving is the WEAK signal: it is what the backoff above is
                 // allowed to defer, precisely because it is the one wake that a piece with a flat
                 // history can afford to see late.
-                DirtyNeighbours(__instance, state, false);
+                DirtyNeighbors(__instance, state, false);
             }
         }
 
@@ -525,47 +496,26 @@ namespace ValheimCommunityPatch.Patches.Performance {
             if (States.TryGetValue(__instance.GetInstanceID(), out PieceState state)) { SetDirty(state, true, true); }
         }
 
-        // Set by UpdateSupportPostfix within an UpdateWear call; a support value that changed
-        // across UpdateWear WITHOUT this marker was written behind UpdateSupport's back.
+        // Set by UpdateSupport's postfix. A support change across UpdateWear without it was written elsewhere.
         private static WearNTear _supportHandledFor;
 
-        // Set on entry to UpdateSupport, whether it then runs or sleeps. A piece that wears
-        // support reaches UpdateSupport only on vanilla's in-area path, so this marks a visit on
-        // which vanilla's out-of-area stamp did not run.
+        // Set on entry to UpdateSupport, run or skipped, which vanilla only reaches inside the active area: its
+        // out-of-area stamp did not run on this visit.
         private static WearNTear _supportVisitedFor;
 
-        // ---- the wear-visit sleep ------------------------------------------------------------
-        //
-        // A whole UpdateWear visit is provably inert - not just its support half - when every
-        // input that could make it do something is quiet:
-        //  - the support sleep predicate holds (so UpdateSupport would skip anyway);
-        //  - this machine OWNS the piece (a non-owner visit is just the health-visual poll that
-        //    keeps remote damage visible, so those always run vanilla; ownership is re-read
-        //    every visit, so a piece that loses ownership resumes vanilla by itself);
-        //  - the world is dry (debounced - see the weather sample below), OR its last ran visit
-        //    found it roofed and dry, which holds the whole rain branch provably inert while
-        //    wet; exposed pieces never sleep while wet, so weather transitions need no
-        //    bookkeeping - the affected pieces observe them on their own next visit;
-        //  - the piece sits above y=35 (nothing in the world is underwater above sea level plus
-        //    waves, closing the IsUnderWater half of IsWet without a physics query);
-        //  - its biome is resolved and not Ashlands (ash/lava timers run vanilla);
-        //  - its cached position is inside the active area (outside it the visit is vanilla's
-        //    max-support stamp, which SkipOutOfAreaStamp handles);
-        //  - no damage or repair happened since its last ran visit (those wake it for visuals).
-        // A wear-skip counts toward the same hygiene streak as a support-skip, so the periodic
-        // full revalidation still happens. Pieces on moving structures are effectively excluded
-        // by the support predicate and bounded by that same streak.
+        // The conditions for skipping a whole UpdateWear visit, tested in WearBlockReason:
+        //  - the support half would sleep;
+        //  - this machine owns the piece (a non-owner's visit is what shows remote damage);
+        //  - the world is dry, or the last visit found the piece roofed and dry; exposed pieces never sleep while wet;
+        //  - the piece is above y=35, higher than any wave, so IsUnderWater needs no physics query;
+        //  - its biome is known and not Ashlands, whose ash and lava timers must run;
+        //  - it is inside the active area (SkipOutOfAreaStamp handles the rest);
+        //  - it was not damaged or repaired since its last visit.
 
         private const float NeverUnderwaterY = 35f;
 
-        // Weather is a DEBOUNCED sample: EnvMan.IsWet reflects the current environment's wet
-        // flag, several biome ambients are wet-flagged around the clock (snow, the swamp's
-        // default), and a base straddling a biome border can flip the raw value with every few
-        // steps the player takes. Requiring the value to hold for a few seconds keeps exposed
-        // pieces on a stable vanilla cadence through real weather while ignoring border flap.
-        // No per-piece epoch is needed at all: the pieces wetness affects are exactly the ones
-        // that never sleep while wet, so they observe every transition on their own next visit,
-        // and roofed sleepers are covered by the UpdateCover wake below.
+        // EnvMan.IsWet follows the current environment, and some biomes are wet around the clock, so a base on a
+        // biome border flips it every few steps. A value counts once it has held this long.
         private const float WeatherDebounceSeconds = 5f;
 
         private static bool _worldWet = true;
@@ -573,20 +523,18 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static float _pendingSince;
         private static int _centerFrame = -1;
 
-        // ZNetScene.PointInsideActiveArea's inputs, sampled once a frame so the per-piece test
-        // below is float math with no property calls.
+        // ZNetScene.PointInsideActiveArea's inputs, sampled once a frame.
         private static Vector3 _centerZonePos;
         private static float _activeAreaChebyshev;
         private static float _activeAreaRadiusSq;
 
-        // One weather sample and one ring computation per frame, shared by every visit.
+        // One weather sample and one ring per frame, shared by every visit.
         [HarmonyPatch(typeof(WearNTearUpdater))]
         internal static class UpdaterHook {
             [HarmonyPrefix]
             [HarmonyPatch("Update")]
             private static void UpdatePrefix() {
-                // Runs ahead of the updater's own sleep check, so this is the once-a-frame drain
-                // for the deaths the end of the previous frame queued.
+                // Before the updater's own sleep check, so deaths queued last frame are drained every frame.
                 FlushDestroyWakes();
                 SampleWakeStats();
 
@@ -609,8 +557,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
                     float zoneSize = ZoneSystem.instance.m_zoneSize;
                     _activeAreaChebyshev = (simulationDistance.NearSimulationDistance == 1 ? 1f : 1.5f) * zoneSize;
 
-                    // The extra radial cut only applies at the one simulation distance vanilla
-                    // applies it at; negative disables it here.
+                    // Vanilla applies the radial cut at one simulation distance only; negative turns it off.
                     if (simulationDistance.NearSimulationDistance == 2 && !simulationDistance.IsClassic) {
                         float radius = zoneSize * 1.75f;
                         _activeAreaRadiusSq = radius * radius;
@@ -630,8 +577,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             public bool m_predictedSkip;
         }
 
-        // Counted unconditionally (one increment on an already-taken branch) so the support
-        // verify can report it - see LogVerifySummary.
+        // For the support verify's summary.
         private static long _wearSkipped;
 
         private static long _wearVisits;
@@ -640,10 +586,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static int _wearSinceReport;
         private static bool _wearVerifyActive;
 
-        // Returns 0 when the visit may sleep, else the index of the FIRST failing condition -
-        // fed to the verify's reason breakdown, because "0 skips" without reasons is
-        // undiagnosable (a cold post-login sweep, wet weather and a below-waterline base all
-        // look identical from the count alone).
+        // 0 when the visit may sleep, else the first failing condition, for the verify summary.
         private static readonly string[] WearBlockNames = {
             "sleepable", "damage-wake", "wet-exposed", "support-cold", "geometry/waterline",
             "biome", "outside-ring", "not-owner", "support-dirty", "streak-cap", "unsupported",
@@ -653,29 +596,17 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static int WearBlockReason(WearNTear piece, PieceState state) {
             if (state.m_wearWake) { return 1; }
 
-            // While the world is wet, only pieces whose last ran visit found them roofed and dry
-            // may sleep: a roof holds m_rainWet false and the rain-damage branch inert, vanilla's
-            // UpdateCover (a separate path this fix never skips) keeps m_haveRoof fresh during
-            // wet weather, and a roof-state change wakes the piece below. Exposed pieces never
-            // sleep while wet, which is also what makes transitions self-serving: they observe
-            // every weather change on their own next visit, no epoch bookkeeping required. A
-            // cold piece (never visited) has m_wetSleepable false and lands here or at the
-            // geometry gate, so its first visit always runs and records.
+            // A roof keeps the rain branch inert while wet, and UpdateCover, which this fix never skips, keeps
+            // m_haveRoof fresh. A piece never visited has m_wetSleepable false, so its first visit always runs.
             if (_worldWet && !state.m_wetSleepable) { return 2; }
 
-            // The hygiene streak caps EVERY piece's consecutive skips; for support-wearing
-            // pieces UpdateSupport's own postfix resets it on revalidation, for support-less
-            // pieces the ran wear visit resets it below.
+            // Reset by UpdateSupport's postfix, or by the wear visit for pieces that have no support wear.
             if (state.m_skips >= MaxSkipStreak) { return 9; }
 
-            // The rest of the support predicate applies ONLY to pieces that have support wear
-            // at all: vanilla never calls UpdateSupport for a piece with m_noSupportWear false
-            // (WearNTear.cs:333-338), so such a piece can never become "computed" and is
-            // support-quiet by definition.
+            // Vanilla never calls UpdateSupport for a piece without support wear, so it never becomes computed.
             if (piece.m_noSupportWear) {
                 if (!state.m_computed) { return 3; }
-                // Same backoff the support predicate applies - without it the wear visit runs in
-                // full for a piece whose support half would have slept, which is most of the cost.
+                // Without the backoff here too, a piece whose support half would sleep still pays for the full visit.
                 if (state.m_dirty && !MayDeferWeakWake(state)) { return 8; }
                 if (piece.m_support < piece.GetMinSupport()) { return 10; }
             }
@@ -691,9 +622,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             return 0;
         }
 
-        // ZNetScene.PointInsideActiveArea, negated, on the cached position against this frame's
-        // ring: the same Chebyshev bound and radial cut, without the float[] that
-        // Utils.ChebyshevDistance allocates on every call.
+        // ZNetScene.PointInsideActiveArea negated, without the array Utils.ChebyshevDistance allocates.
         private static bool OutsideCachedRing(PieceState state) {
             float dx = state.m_x - _centerZonePos.x;
             float dz = state.m_z - _centerZonePos.z;
@@ -734,8 +663,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
                     LogWearVerifySummary("periodic");
                 }
 
-                // Not a prediction, so it stays on while verifying: vanilla's out-of-area branch
-                // touches nothing the verify compares, only the stored value.
+                // Also while verifying: the stamp changes only the stored value, which the verify does not compare.
                 return !SkipOutOfAreaStamp(__instance, state, time, ref __state);
             }
 
@@ -759,14 +687,10 @@ namespace ValheimCommunityPatch.Patches.Performance {
             return !SkipOutOfAreaStamp(__instance, state, time, ref __state);
         }
 
-        /// Vanilla's UpdateWear, for an owned piece outside the active area, persists
-        /// GetMaxSupport() whenever the in-memory value differs and returns; that is the whole
-        /// branch. It never assigns the in-memory value, so the test holds on every visit, and
-        /// any restore of the real value turns its one write into two a second, each re-sending
-        /// the piece to every peer. A piece with a real value skips the visit instead and keeps
-        /// it. The cached ring picks the candidates and vanilla's own test confirms them, so an
-        /// in-area visit is never skipped; a moving piece the cached ring misses gets vanilla's
-        /// single write. Not counted toward the skip streak: vanilla rechecks nothing out there.
+        // Outside the active area vanilla's UpdateWear stores GetMaxSupport() whenever the in-memory value differs,
+        // and never assigns the in-memory one, so it does so on every visit. With anything restoring the real value
+        // that is two writes a second, each re-sending the piece to every peer, so a piece with a real value skips the
+        // visit. The cached ring picks candidates and vanilla's own test confirms them.
         private static bool SkipOutOfAreaStamp(WearNTear piece, PieceState state, float time, ref WearSnapshot snapshot) {
             if (!state.m_hasRealSupport || !state.m_geoCached || !OutsideCachedRing(state)) { return false; }
 
@@ -800,17 +724,12 @@ namespace ValheimCommunityPatch.Patches.Performance {
                         "understood, so every visit runs the game's own way.");
                 }
 
-                // A ran visit refreshed the visuals and re-established wet-sleep eligibility.
-                // m_haveRoof can be stale in long dry spells (vanilla only refreshes cover while
-                // wet), so a roof lost during dry weather can leave this true into the first wet
-                // minute - bounded harmless: UpdateCover corrects the roof within seconds of wet
-                // starting, the wake hook below fires on the change, and rain wear needs a full
-                // wet minute before any damage tick.
+                // m_haveRoof can be stale after a dry spell; harmless, since UpdateCover corrects it within seconds of rain
+                // and rain wear needs a full wet minute.
                 state.m_wetSleepable = __instance.m_haveRoof && !__instance.m_rainWet;
                 state.m_wearWake = false;
 
-                // Support-less pieces never reach UpdateSupport, whose postfix is what resets
-                // the streak for everything else - their cap-forced visit resets it here.
+                // UpdateSupport's postfix resets the streak for every other piece.
                 if (!__instance.m_noSupportWear) { state.m_skips = 0; }
 
                 if (!state.m_geoCached && __instance.m_nview != null && __instance.m_nview.IsValid()) {
@@ -822,9 +741,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 }
             }
 
-            // Only a visit that reached UpdateSupport is known not to have run vanilla's stamp;
-            // after any other, putting the real value back is the write loop again. The state is
-            // null when the prefix stood down, which is also when m_realSupport stops tracking.
+            // Any other visit may have run vanilla's stamp, and putting the real value back after it is the write loop
+            // again. The state is null when the prefix stood down.
             if (ReferenceEquals(_supportVisitedFor, __instance)) { RepairStampedSupport(__instance, state); }
 
             if (ReferenceEquals(_supportHandledFor, __instance)) {
@@ -833,22 +751,18 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
             if (__instance.m_support.Equals(__state.m_prevSupport)) { return; }
 
-            // Support moved during the visit without UpdateSupport seeing it (destruction zeroes
-            // it; an older or modded out-of-area path stamps it). The piece must not sleep on
-            // that value, and neighbours read it like any change.
+            // Written without UpdateSupport (destruction zeroes it, a mod may stamp it), so the piece must not sleep on
+            // it and its neighbors are told.
             if (_statsOn) { _statUnhandledChange++; }
 
             PieceState changedState = GetState(__instance);
             SetDirty(changedState, true, true);
-            DirtyNeighbours(__instance, changedState, true);
+            DirtyNeighbors(__instance, changedState, true);
         }
 
-        /// Puts a max-support placeholder already in the stored support (what a non-owner reads,
-        /// and what a returning piece restores from at Awake) back to the last real value: one
-        /// written by a client without this fix, or by vanilla's stamp before this piece had a
-        /// real value here. Owner only, and only on visits where vanilla's stamp cannot have run,
-        /// so each placeholder is put back at most once. Never call it after a visit that may
-        /// have stamped: that is the endless two-write loop SkipOutOfAreaStamp ends.
+        // Puts a max-support placeholder in the stored support, which non-owners read and Awake restores from, back
+        // to the last real value. Only on a visit where vanilla's stamp cannot have run; after one that may have, this
+        // is the endless write loop SkipOutOfAreaStamp ends.
         private static void RepairStampedSupport(WearNTear piece, PieceState state) {
             if (state == null || !state.m_hasRealSupport) { return; }
             if (piece.m_nview == null || !piece.m_nview.IsValid() || !piece.m_nview.IsOwner()) { return; }
@@ -863,10 +777,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             if (_statsOn) { _statStampRepaired++; }
         }
 
-        // A roof appearing or disappearing changes whether a wet-sleeping piece is actually
-        // protected; vanilla refreshes m_haveRoof through UpdateCover on its own cadence, so the
-        // transition is caught here and wakes the piece for a vanilla visit that re-records its
-        // wet-sleep eligibility.
+        // A roof change alters whether a piece may sleep while wet, so the next visit runs and records it again.
         [HarmonyPrefix]
         [HarmonyPatch("UpdateCover")]
         private static void UpdateCoverPrefix(WearNTear __instance, out bool __state) {
@@ -880,8 +791,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             if (States.TryGetValue(__instance.GetInstanceID(), out PieceState state)) { state.m_wearWake = true; }
         }
 
-        // Damage and repair are the two owner-side events that change what UpdateVisual shows;
-        // both wake the piece for one vanilla visit. Unconditional, like all wake maintenance.
+        // Both change what UpdateVisual shows, so the next visit runs.
         [HarmonyPostfix]
         [HarmonyPatch("ApplyDamage")]
         private static void ApplyDamagePostfix(WearNTear __instance) {
@@ -894,33 +804,24 @@ namespace ValheimCommunityPatch.Patches.Performance {
             if (States.TryGetValue(__instance.GetInstanceID(), out PieceState state)) { state.m_wearWake = true; }
         }
 
-        // A new piece's colliders join the support world here, long before its lazy
-        // SetupColliders registers an envelope, so the sleepers around it are woken to re-detect
-        // arriving support as vanilla's fast path would. The wake is weak on purpose: a piece
-        // arriving by streaming was always there, and its support is already baked into its
-        // neighbours' values. A player building something has its own strong path, the
-        // ClearCachedSupport broadcast on the piece's first UpdateSupport.
+        // The colliders exist from here on, long before SetupColliders registers an envelope, so sleepers around them
+        // are woken. Weakly: a piece streaming in is already part of its neighbors' values, and one a player builds
+        // sends ClearCachedSupport.
         [HarmonyPostfix]
         [HarmonyPatch("Awake")]
         private static void AwakePostfix(WearNTear __instance) {
             // Turned off, a piece keeps vanilla's placeholder until its first UpdateSupport.
             if (ApiSwitch.Off) { return; }
 
-            // Vanilla's Awake stamps m_support = GetMaxSupport() as a placeholder and never
-            // restores the persisted value, so an owned piece advertises an optimistic maximum
-            // until its first UpdateSupport and then drops to the real value, waking the
-            // neighbourhood for a change that never happened. Restoring the stored value here
-            // means neighbours read what the piece last computed and the first recompute lands
-            // where it started. No collapse or damage decision is taken on the restored value:
-            // UpdateWear consults HaveSupport only after UpdateSupport has overwritten it.
+            // Vanilla starts every piece at maximum support and never restores the saved value, so its first
+            // UpdateSupport would wake the neighborhood for a change that never happened. Nothing decides on the restored
+            // value: UpdateWear checks HaveSupport only after UpdateSupport.
             if (__instance.m_nview != null && __instance.m_nview.IsValid()
                 && __instance.m_nview.GetZDO().GetFloat(ZDOVars.s_support, out float stored)) {
                 __instance.m_support = stored;
             }
 
-            // A piece is never in the grid at Awake - registration is lazy, from UpdateSupport -
-            // so it cannot be a candidate for its own arrival wake and needs no exclude beyond
-            // whatever state it already has.
+            // Not in the grid yet, since registration is lazy, so it cannot wake itself.
             States.TryGetValue(__instance.GetInstanceID(), out PieceState state);
 
             Vector3 position = __instance.transform.position;
@@ -929,8 +830,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 position.x + FallbackWakeRadius, position.z + FallbackWakeRadius,
                 position.y - FallbackWakeRadius, position.y + FallbackWakeRadius, state, false);
         }
-
-        // ---- the envelope grid ---------------------------------------------------------------
 
         private static long CellKey(int x, int z) => ((long)x << 32) | (uint)z;
 
@@ -946,10 +845,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
             for (int i = 0; i < bounds.Count; i++) {
                 WearNTear.BoundData bound = bounds[i];
 
-                // The oriented box's axis-aligned extent, projected through the absolute
-                // rotation: exact for the axis-aligned and quarter-turned pieces that dominate
-                // and never smaller than the truth. A sphere around the box would swallow the
-                // floors above and below a flat piece.
+                // The oriented box's axis-aligned extent, never smaller than the truth. A sphere would take in the floors
+                // above and below a flat piece.
                 Matrix4x4 rotation = Matrix4x4.Rotate(bound.m_rot);
                 Vector3 half = bound.m_size;
                 float ex = Mathf.Abs(rotation.m00) * half.x + Mathf.Abs(rotation.m01) * half.y + Mathf.Abs(rotation.m02) * half.z;
@@ -1030,16 +927,14 @@ namespace ValheimCommunityPatch.Patches.Performance {
             Registered.Remove(pieceId);
         }
 
-        // The caller passes the state it already has in hand; the whole point of the entries
-        // carrying their state is that this path never probes the state map.
-        private static void DirtyNeighbours(WearNTear piece, PieceState state, bool strong) {
+        // Takes the state so this path never probes the state map.
+        private static void DirtyNeighbors(WearNTear piece, PieceState state, bool strong) {
             if (Registered.TryGetValue(piece.GetInstanceID(), out Envelope e)) {
                 WakeOverlapping(e.m_minX, e.m_minZ, e.m_maxX, e.m_maxZ, e.m_minY, e.m_maxY, state, strong);
                 return;
             }
 
-            // Never registered (SetupColliders is lazy), but its colliders were live and may
-            // have supported sleepers - wake by a conservative box around its position.
+            // Never registered (SetupColliders is lazy), but its colliders may have supported sleepers.
             Vector3 position = piece.transform.position;
             WakeOverlapping(
                 position.x - FallbackWakeRadius, position.z - FallbackWakeRadius,
@@ -1047,8 +942,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 position.y - FallbackWakeRadius, position.y + FallbackWakeRadius, state, strong);
         }
 
-        // The cell grid is XZ only, but the overlap test is 3D: without the Y test a change on one
-        // floor woke every piece in the same footprint on every floor above and below it.
+        // The grid is XZ only; without the Y test a change woke every floor above and below it.
         private static void WakeOverlapping(
             float minX, float minZ, float maxX, float maxZ, float minY, float maxY,
             PieceState exclude, bool strong) {
@@ -1059,7 +953,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 for (int z = z0; z <= z1; z++) {
                     if (!Grid.TryGetValue(CellKey(x, z), out Cell cell)) { continue; }
 
-                    // Every piece registered here is already awake - nothing a scan could add.
+                    // Every piece here is already awake.
                     if (cell.m_clean == 0) {
                         if (_statsOn) { _wakeCellsSkipped++; }
                         continue;
@@ -1072,14 +966,11 @@ namespace ValheimCommunityPatch.Patches.Performance {
                     for (int i = 0; i < count; i++) {
                         PieceState state = entries[i].m_state;
 
-                        // Already awake: nothing a further wake could add, and skipping here
-                        // costs one field read through a reference the entry already holds.
+                        // Already awake.
                         if (state.m_dirty) { continue; }
 
-                        // Exact envelope overlap: only pieces whose support region can actually
-                        // see the event wake up. Envelopes already carry the overlap-box margin,
-                        // so this is a conservative superset of the true neighbour set - but a
-                        // ~20x smaller one than "shares a grid cell".
+                        // Envelopes include the overlap margin, so this wakes a superset of the true neighbors, about 20 times
+                        // smaller than everything sharing a cell.
                         if (entries[i].m_minX > maxX || entries[i].m_maxX < minX
                             || entries[i].m_minZ > maxZ || entries[i].m_maxZ < minZ
                             || entries[i].m_minY > maxY || entries[i].m_maxY < minY) { continue; }
@@ -1093,17 +984,13 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
         }
 
-        // ---- batched destroy wakes -----------------------------------------------------------
-
         /// <summary>
         /// The destroy half of the grid and state map, called from this mod's one
         /// WearNTear.OnDestroy postfix.
         /// </summary>
         internal static void OnPieceDestroyed(WearNTear piece, int pieceId) {
-            // Capture the wake box BEFORE unregistering - the envelope and the transform are
-            // both gone after this - then forget the piece entirely. The sweep runs at the flush
-            // below, by which point this piece is out of the grid and so cannot be a candidate
-            // for its own wake; that is why the box carries no exclude.
+            // The box is captured first, since the envelope and transform go with the piece. By the flush the piece is
+            // out of the grid, so it cannot wake itself.
             QueueDestroyWake(piece, pieceId);
             Unregister(pieceId);
             States.Remove(pieceId);
@@ -1115,8 +1002,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 minX = e.m_minX; minZ = e.m_minZ; maxX = e.m_maxX; maxZ = e.m_maxZ;
                 minY = e.m_minY; maxY = e.m_maxY;
             } else {
-                // Never registered (SetupColliders is lazy) - the same conservative box
-                // DirtyNeighbours falls back to for that case.
+                // The same box DirtyNeighbors falls back to.
                 Vector3 position = piece.transform.position;
                 minX = position.x - FallbackWakeRadius; minZ = position.z - FallbackWakeRadius;
                 maxX = position.x + FallbackWakeRadius; maxZ = position.z + FallbackWakeRadius;
@@ -1131,14 +1017,12 @@ namespace ValheimCommunityPatch.Patches.Performance {
             });
         }
 
-        /// Drains this frame's destroy wakes. Called from the updater's per-frame prefix - which
-        /// runs even on the frames the updater itself sleeps, so the queue never carries over -
-        /// and from both read paths, so no visit can consult a sleep state a queued death would
-        /// have invalidated, whatever called it.
+        // Called every frame, even when the updater sleeps, and before both sleep decisions, so none is made on a
+        // state a queued death would have changed.
         private static void FlushDestroyWakes() {
             if (PendingWakes.Count == 0) { return; }
 
-            // A lone death - the common case outside a storm - is not worth the bucketing.
+            // A lone death is not worth the bucketing.
             if (PendingWakes.Count == 1) {
                 WakeBox only = PendingWakes[0];
                 WakeOverlapping(
@@ -1153,7 +1037,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 for (int x = box.m_x0; x <= box.m_x1; x++) {
                     for (int z = box.m_z0; z <= box.m_z1; z++) {
                         long key = CellKey(x, z);
-                        // Cells the storm emptied outright have nothing left to wake.
+                        // Cells the collapse emptied.
                         if (!Grid.ContainsKey(key)) { continue; }
 
                         if (!WakeCells.TryGetValue(key, out List<int> boxes)) {
@@ -1168,22 +1052,22 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
             foreach (KeyValuePair<long, List<int>> cellBoxes in WakeCells) {
                 Cell cell = Grid[cellBoxes.Key];
+                List<int> boxes = cellBoxes.Value;
                 if (cell.m_clean == 0) {
                     if (_statsOn) { _wakeCellsSkipped++; }
+                    boxes.Clear();
+                    WakeCellPool.Push(boxes);
                     continue;
                 }
 
                 GridEntry[] entries = cell.m_entries;
                 int count = cell.m_count;
-                List<int> boxes = cellBoxes.Value;
                 if (_statsOn) { _wakeCandidates += count; }
 
                 for (int i = 0; i < count; i++) {
                     PieceState state = entries[i].m_state;
 
-                    // Dirty is set-only within a flush, so a piece the first box woke costs one
-                    // branch for every later box that reaches it - that, plus scanning each cell
-                    // once, is what keeps a dense collapse off boxes-times-entries.
+                    // Nothing is cleaned during a flush, so a piece the first box woke costs one branch for every later box.
                     if (state.m_dirty) { continue; }
 
                     for (int b = 0; b < boxes.Count; b++) {
@@ -1192,7 +1076,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
                             || entries[i].m_minZ > box.m_maxZ || entries[i].m_maxZ < box.m_minZ
                             || entries[i].m_minY > box.m_maxY || entries[i].m_maxY < box.m_minY) { continue; }
 
-                        // A death is structural, so it is never deferrable.
+                        // Structural, so never deferrable.
                         SetDirty(state, true, true);
                         if (_statsOn) { _wakeWoken++; }
                         break;
@@ -1228,11 +1112,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 reasons.Append(SupportBlockNames[i]).Append(' ').Append(SupportBlockCounts[i]);
             }
 
-            // The wear-skip count is reported here even when the wear verify is off, because it
-            // is the other half of the answer: this predicate is only ever evaluated on visits
-            // the wear sleep already let through, and four of ITS block reasons force this one
-            // to fail. A big wear-skip count next to zero support skips means subsumed, not
-            // broken.
+            // Visits the wear sleep skipped never reach this check, so many of those beside few support skips is expected.
             Logger.LogInfo(
                 $"Support sleep verify ({kind}): {_verifyEvaluated} visit(s) reached the support " +
                 $"check, would have skipped {_verifyWouldSkip}, {_verifyDivergences} " +

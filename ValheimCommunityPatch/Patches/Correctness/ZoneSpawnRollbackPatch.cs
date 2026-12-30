@@ -4,9 +4,9 @@ using HarmonyLib;
 using UnityEngine;
 
 namespace ValheimCommunityPatch.Patches.Correctness {
-    // When an error stops ZoneSystem.SpawnZone part-way, the zone stays ungenerated and every retry places all of its objects again, into the save.
-    // Prefixes SpawnZone to note the objects it creates, and finalizes it to remove them, its zone root and the location's placed mark when it throws.
-    // A zone that fails to generate is generated again cleanly, and after three failures in a row it is retried once a minute instead of ten times a second.
+    // An error part-way through ZoneSystem.SpawnZone leaves the zone ungenerated, so each retry adds its objects again.
+    // Prefixes SpawnZone to note what it creates, and finalizes it to remove that and the location's mark when it throws.
+    // A failed zone is generated again cleanly, and after three failures in a row it is retried once a minute.
     // Provenance: FiresFixes (incompletionists), ZoneSpawnTransaction.
     [PatchSide(Side.Server)]
     [ModDisableable]

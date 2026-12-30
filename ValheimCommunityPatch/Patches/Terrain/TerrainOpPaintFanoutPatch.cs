@@ -4,7 +4,7 @@ using HarmonyLib;
 using UnityEngine;
 
 namespace ValheimCommunityPatch.Patches.Terrain {
-    // TerrainOp.Awake picks zones by radius, but paint reaches a texel further west and south, missing the neighbour.
+    // TerrainOp.Awake picks zones by radius, but paint reaches a texel further west and south, missing the neighbor.
     // Postfixes TerrainOp.Awake to apply a paint-only copy of the operation to the extra zones the paint reaches.
     // New edits no longer leave paint stopping dead at zone borders; PaintSeamReconcilePatch repairs older ones.
     [PatchSide(Side.Both)]
@@ -43,7 +43,7 @@ namespace ValheimCommunityPatch.Patches.Terrain {
             Heightmap local = Heightmap.FindHeightmap(pos);
             float scale = local != null ? local.m_scale : 1f;
 
-            // One texel is the most the floor can shift the kernel centre.
+            // One texel is the most the floor can shift the kernel center.
             float vanillaRadius = settings.GetRadius();
             float paintReach = settings.m_paintRadius + scale;
             if (paintReach <= vanillaRadius) { return; }
@@ -59,7 +59,7 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                 Heightmap.FindHeightmap(pos, paintReach, PaintReached);
 
                 // Paint only: level, raise and smooth round to nearest, so vanilla's fan-out already fits them.
-                // Masking the shared settings is safe because ApplyOperation serialises them synchronously.
+                // Masking the shared settings is safe because ApplyOperation serializes them synchronously.
                 bool level = settings.m_level;
                 bool raise = settings.m_raise;
                 bool smooth = settings.m_smooth;
@@ -84,7 +84,7 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                     settings.m_smooth = smooth;
                 }
             } catch (Exception ex) {
-                Logger.LogWarning($"Could not extend terrain paint past {pos} into neighbouring zones: {ex}");
+                Logger.LogWarning($"Could not extend terrain paint past {pos} into neighboring zones: {ex}");
             } finally {
                 Reached.Clear();
                 PaintReached.Clear();
@@ -92,12 +92,12 @@ namespace ValheimCommunityPatch.Patches.Terrain {
         }
 
         // True when the zone lies on the -x or -z side of the operation, the only direction the
-        // floored kernel centre can carry paint past the fan-out radius.
+        // floored kernel center can carry paint past the fan-out radius.
         private static bool IsBehindOperation(Heightmap hmap, Vector3 pos) {
             float half = hmap.m_width * hmap.m_scale * 0.5f;
-            Vector3 centre = hmap.transform.position;
+            Vector3 center = hmap.transform.position;
 
-            return centre.x + half <= pos.x || centre.z + half <= pos.z;
+            return center.x + half <= pos.x || center.z + half <= pos.z;
         }
     }
 }

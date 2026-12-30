@@ -225,7 +225,7 @@ namespace ValheimCommunityPatch {
                 notRunning
                     ? $"{caller} turned off {name} for the rest of this session; it was not running this session anyway.{asked}"
                     : $"{name} was turned off for the rest of this session by {caller}. The game's own " +
-                      $"behaviour applies in its place; restart the game to have this fix back.{asked}");
+                      $"behavior applies in its place; restart the game to have this fix back.{asked}");
             entry.Switch.TurnOff();
             return true;
         }

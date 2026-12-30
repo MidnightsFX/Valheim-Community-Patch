@@ -78,9 +78,11 @@ namespace ValheimCommunityPatch.Patches.Performance {
         }
 
         // Valheim AVX's benchmark puts bool prefixes on Character/Humanoid.CustomFixedUpdate that skip
-        // only the parked local player while its benchmark runs, so they are not a takeover.
+        // only the parked local player while its benchmark runs, so they are not a takeover. Nor is
+        // Shipbuilder's on MonsterAI.UpdateAI, which skips only animals tied up aboard a ship or
+        // being called over its ramp.
         // Declared before Takeovers: static initializers run in order.
-        private static readonly string[] PassThroughOwners = { "com.kewb.valheimavx.benchmark" };
+        private static readonly string[] PassThroughOwners = { "com.kewb.valheimavx.benchmark", "MidnightsFX.Shipbuilder" };
 
         private static readonly TakeoverCheck[] Takeovers = {
             SkipCheck(AccessTools.DeclaredMethod(typeof(MonoUpdatersExtra), nameof(MonoUpdatersExtra.CustomFixedUpdate))),
@@ -338,7 +340,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
         // m_lastGroundHeight is the terrain under the creature, re-read by the update, so ground dug
         // away from under a sleeping creature leaves it awake, to fall. The slope allowance is how
-        // far a capsule standing on a slope sits above the terrain under its centre.
+        // far a capsule standing on a slope sits above the terrain under its center.
         private static bool IsOnTerrain(Character creature) {
             float upright = Mathf.Max(creature.m_lastGroundNormal.y, 0.5f);
             float allowed = SleepMaxGroundGap + creature.GetRadius() * (1f / upright - 1f);

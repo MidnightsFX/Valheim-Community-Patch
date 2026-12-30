@@ -2,8 +2,8 @@ using HarmonyLib;
 using UnityEngine;
 
 namespace ValheimCommunityPatch.Patches.Performance {
-    // Fix Repeated Ground Lookups: Character.UpdateLava casts a 10 km ray for the ground under every owned character each physics step, though only Ashlands and Deep North logic reads the result.
-    // Prefixes UpdateLava to skip that lookup outside those two biomes until the character has moved a metre, and to run vanilla unchanged inside them.
+    // Fix Repeated Ground Lookups: Character.UpdateLava casts a ray per physics step, though most biomes ignore the result.
+    // Prefixes UpdateLava to skip it outside Ashlands and the Deep North until the character has moved a meter.
     // Creatures and players elsewhere cost less to simulate, and idle ones no longer look up the ground at all.
     [PatchSide(Side.Both)]
     [ModDisableable]

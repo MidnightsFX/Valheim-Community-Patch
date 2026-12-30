@@ -1,8 +1,8 @@
 using HarmonyLib;
 
 namespace ValheimCommunityPatch.Patches.Correctness {
-    // MessageHud.UpdateUnlockMsg posts its "new logs" summary through the local player, which is gone while a respawn loads, so it throws every frame until the new player spawns.
-    // Prefixes UpdateUnlockMsg to hold the summary's count while there is no local player, and finalizes it to put the count back.
+    // MessageHud.UpdateUnlockMsg posts its summary through the local player, so it throws every frame of a respawn.
+    // Prefixes and finalizes UpdateUnlockMsg to hold back the summary's count while there is no local player.
     // The error no longer repeats during a respawn, and the summary shows once the player is back.
     // Provenance: FiresFixes (incompletionists), UnlockMsgRespawnGuard.
     [PatchSide(Side.Client)]

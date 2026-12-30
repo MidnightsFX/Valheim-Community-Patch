@@ -47,8 +47,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
                && PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(ZDOMan), nameof(ZDOMan.HandleDestroyedZDO)), typeof(HandleDestroyedZdoHook))
                && PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(ZDOMan), nameof(ZDOMan.Load)), typeof(ZdoManLoadHook)));
 
-        // ---- index maintenance -------------------------------------------------------------
-
         private static void Track(ZDOID uid, long owner) {
             // The hooks are hot and a joined client never sweeps; the role is fixed for a session.
             if (!RunMode.IsServer) { return; }
@@ -112,8 +110,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
         }
 
-        // ---- hooks -------------------------------------------------------------------------
-
         // ZDO.Reset is deliberately not hooked: every ZDOPool.Release site is already covered, and Reset also runs on
         // millions of save clones carrying the live ZDO's uid.
 
@@ -157,8 +153,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             [HarmonyPostfix]
             static void Postfix() => ClearIndex();
         }
-
-        // ---- the sweep ---------------------------------------------------------------------
 
         [HarmonyPrefix]
         [HarmonyPatch(nameof(ZDOMan.RemoveOrphanNonPersistentZDOS))]

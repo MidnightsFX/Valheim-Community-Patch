@@ -54,7 +54,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         private const float VanillaMoveDelay = 2f;
         private const float VanillaArrivalWait = 8f;
 
-        // IsAreaReady's own neighbourhood: the zone and the ring around it.
+        // IsAreaReady's own neighborhood: the zone and the ring around it.
         private static readonly SimulationDistance AreaReadyDistance = new SimulationDistance(1, 0);
 
         // Registered on both sides for every connection; each handler checks its own role.
@@ -122,8 +122,6 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyPostfix]
         [HarmonyPatch(typeof(ZDOMan), nameof(ZDOMan.Update))]
         private static void ZdoManUpdatePostfix(ZDOMan __instance) => Server.Evaluate(__instance);
-
-        // ---- server ------------------------------------------------------------------------------
 
         private static class Server {
             // A query nobody is waiting on any more: longer than the longest client timeout (60 s).
@@ -258,8 +256,6 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 !float.IsNaN(p.x) && !float.IsNaN(p.y) && !float.IsNaN(p.z)
                 && !float.IsInfinity(p.x) && !float.IsInfinity(p.y) && !float.IsInfinity(p.z);
         }
-
-        // ---- client ------------------------------------------------------------------------------
 
         internal static class Client {
             // Per session, keyed on the ZNet instance like RunMode.
@@ -438,8 +434,6 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 return false;
             }
         }
-
-        // ---- client hooks ------------------------------------------------------------------------
 
         private static readonly MethodInfo IsAreaReadyMethod =
             AccessTools.Method(typeof(ZNetScene), nameof(ZNetScene.IsAreaReady));

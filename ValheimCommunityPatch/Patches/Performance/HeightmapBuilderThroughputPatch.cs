@@ -126,8 +126,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
         }
 
-        // ---- Mod API: zones built first ----
-
         // Zone -> its place in the caller's list. Replaced whole, never changed in place, so the
         // build thread reads it without a lock.
         private static volatile Dictionary<Vector2s, int> _priority;
@@ -174,8 +172,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
             return best ?? toBuild[0];
         }
-
-        // ---- Mod API: finished builds ----
 
         private static readonly object HandlerGate = new object();
 

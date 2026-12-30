@@ -2,7 +2,7 @@ using HarmonyLib;
 using UnityEngine;
 
 namespace ValheimCommunityPatch.Patches.Correctness {
-    // EnvMan advances the sleep skip by one physics step per frame, so below 50 FPS the night skip runs slower and takes longer than its 12 seconds.
+    // EnvMan advances the sleep skip by one physics step per frame, so below 50 FPS the night skip takes too long.
     // Prefixes EnvMan.UpdateTimeSkip to pass the physics time since its previous call instead of a single step.
     // The night skip after sleeping takes 12 seconds at any frame rate.
     // Provenance: FiresFixes (incompletionists), SleepTimeSkipFix.

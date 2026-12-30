@@ -30,7 +30,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             public int m_frame;
             public float m_lodDistance;
             // Cached with the anchor so the prefix is one dictionary hit and a bool between
-            // refreshes. A skip flips at most ten frames late, which is centimetres on these gates.
+            // refreshes. A skip flips at most ten frames late, which is centimeters on these gates.
             public bool m_skip;
             // An update has run with the light switched on since ApplySettings last zeroed it.
             public bool m_lit;

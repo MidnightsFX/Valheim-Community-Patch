@@ -5,8 +5,8 @@ using HarmonyLib;
 using UnityEngine;
 
 namespace ValheimCommunityPatch.Patches.Performance {
-    // Fix Field Override Cost: ZNetView.LoadFields builds key strings and reflects over a component's fields for every object it spawns with field overrides.
-    // Prefixes LoadFields to apply the same overrides from a per-component-type plan of key hashes and fields, built once.
+    // Fix Field Override Cost: ZNetView.LoadFields builds strings and reflects for each object with field overrides.
+    // Prefixes LoadFields to apply the same overrides from a plan of key hashes and fields, built once per component type.
     // Objects whose fields a world-editing mod overrides spawn without the string building and reflection.
     [PatchSide(Side.Both)]
     [ModDisableable]

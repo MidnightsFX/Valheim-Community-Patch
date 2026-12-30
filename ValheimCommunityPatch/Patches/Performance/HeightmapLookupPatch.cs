@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace ValheimCommunityPatch.Patches.Performance {
     // Fix Heightmap Lookup Scan: Heightmap.FindHeightmap scans every loaded tile with a native position read per tile.
-    // Prefixes FindHeightmap(point) and HaveQueuedRebuild with a registry of cached tile centres filed by zone.
+    // Prefixes FindHeightmap(point) and HaveQueuedRebuild with a registry of cached tile centers filed by zone.
     // Terrain tile lookups cost one dictionary hit instead of thousands of native reads a second.
     [PatchSide(Side.Both)]
     [ModDisableable]
@@ -45,8 +45,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             () => PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(Heightmap), "Awake"), typeof(AwakeHook))
                && PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(Heightmap), "OnDestroy"), typeof(DestroyHook))
                && PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(Heightmap), nameof(Heightmap.Regenerate)), typeof(RegenerateHook)));
-
-        // ---- registry maintenance ----------------------------------------------------------
 
         private static Entry MakeEntry(Heightmap hmap) {
             Vector3 position = hmap.transform.position;
@@ -162,9 +160,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
         }
 
-        // ---- lookups -----------------------------------------------------------------------
-
-        // Vanilla's IsPointInside with radius 0, on the cached centre: inclusive on all edges.
+        // Vanilla's IsPointInside with radius 0, on the cached center: inclusive on all edges.
         private static bool Contains(in Entry entry, Vector3 point) {
             return point.x >= entry.m_cx - entry.m_half && point.x <= entry.m_cx + entry.m_half
                 && point.z >= entry.m_cz - entry.m_half && point.z <= entry.m_cz + entry.m_half;
@@ -230,7 +226,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         }
 
         // The ClutterSystem hot path: the same inclusive bounds test and the same
-        // m_doLateUpdate read, minus the native reads and the list vanilla materialises.
+        // m_doLateUpdate read, minus the native reads and the list vanilla materializes.
         [HarmonyPrefix]
         [HarmonyPatch(nameof(Heightmap.HaveQueuedRebuild), typeof(Vector3), typeof(float))]
         private static bool HaveQueuedRebuildPrefix(Vector3 point, float radius, ref bool __result) {

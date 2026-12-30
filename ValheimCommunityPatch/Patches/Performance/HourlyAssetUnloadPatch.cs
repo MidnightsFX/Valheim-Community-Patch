@@ -63,7 +63,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static Memory _before;
 
         // Priority.Last and __runOriginal: see ValheimCommunityPatch.ApplyPatches. A mod that has
-        // already cancelled the hourly unload keeps it cancelled, and nothing is owed. Postponing
+        // already canceled the hourly unload keeps it canceled, and nothing is owed. Postponing
         // builds no backlog: the incremental collector has already freed the garbage, so the freeze
         // is the cost of walking the live heap.
         [HarmonyPrefix]
@@ -151,8 +151,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             _owedSince = -1f;
             _emptySince = -1f;
         }
-
-        // ---- the log line each unload gets ----------------------------------------------
 
         private struct Memory {
             internal long Managed;

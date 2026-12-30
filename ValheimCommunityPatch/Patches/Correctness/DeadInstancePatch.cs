@@ -162,15 +162,33 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             }
 
             if (zoneSystem.m_loadingObjectsInZones.TryGetValue(zone, out List<ZDO> loading)) {
-                return $"the rooms of {string.Join(", ", loading.Select(zdo => PrefabName(scene, zdo)))}";
+                return StillLoading(scene, zoneSystem, loading);
             }
 
             List<ZDO> waiting = scene.m_tempCurrentObjects.FindAll(
                 zdo => scene.IsPrefabZDOValid(zdo) && !scene.m_instances.ContainsKey(zdo));
-            return waiting.Count == 0
-                ? "nothing the game itself tracks, so another mod is holding it"
-                : $"{waiting.Count} object(s), the first a {PrefabName(scene, waiting[0])} at {waiting[0].GetPosition()}";
+            if (waiting.Count == 0) { return "nothing the game itself tracks, so another mod is holding it"; }
+
+            string objects = $"{waiting.Count} object(s), the first a {PrefabName(scene, waiting[0])} at {waiting[0].GetPosition()}";
+
+            // Objects are not created in a zone, here a neighboring one, while a location or dungeon in it is loading.
+            List<ZDO> holding = waiting
+                .Where(zdo => !zoneSystem.IsZoneReadyForType(zdo.GetSector(), zdo.Type))
+                .Select(zdo => zdo.GetSector())
+                .Distinct()
+                .SelectMany(sector => zoneSystem.m_loadingObjectsInZones[sector])
+                .ToList();
+            return holding.Count == 0 ? objects : $"{StillLoading(scene, zoneSystem, holding)}, which holds back {objects}";
         }
+
+        private static string StillLoading(ZNetScene scene, ZoneSystem zoneSystem, List<ZDO> loading) =>
+            string.Join(", ", loading.Select(zdo => {
+                // Every location is the same LocationProxy prefab; only its ZDO says which one.
+                ZoneSystem.ZoneLocation location = zoneSystem.GetLocation(zdo.GetInt(ZDOVars.s_location));
+                Vector2s zone = zdo.GetSector();
+                return (location != null ? $"the location {location.m_prefabName}" : $"the rooms of {PrefabName(scene, zdo)}") +
+                       $" in zone {zone.x},{zone.y}";
+            }));
 
         /// <summary>
         /// ZNetScene.RemoveObjects' sequence for one instance, minus destroying the GameObject,

@@ -38,7 +38,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         }
 
         // Priority.Last: see ValheimCommunityPatch.ApplyPatches. While it spreads, the ring is briefly
-        // torn between the old and new centre, far less visible under distance fog than the hitch.
+        // torn between the old and new center, far less visible under distance fog than the hitch.
         [HarmonyPrefix]
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("RebuildAllHeightmaps")]

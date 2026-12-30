@@ -1,5 +1,15 @@
 # Changelog
 
+**0.54.0**
+```
+- Fixes a rare error when signs, leviathans, meteorites and similar rocks are destroyed
+- Fixes black spots on Ashlands grass (Thanks Krosshair)
+- Fixes infinite loading screen caused by a nearby location that was never fully loaded due to unloaded asset bundles (Thanks apach008)
+    - The log now names the location a stuck loading screen is waiting for
+- Fixes ruins, villages, dungeons and player buildings losing pieces when they load (Thanks Warp)
+- Fixes Dedicated servers generating land around players slowly
+```
+
 **0.53.0**
 ```
 - Fixes rocks, trees, creatures and parts of dungeons being permanently deleted from the world when a host or single player arrived near a new place with burning fires.

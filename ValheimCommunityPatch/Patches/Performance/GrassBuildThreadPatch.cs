@@ -119,8 +119,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static readonly Queue<GrassPatchJob> Queue = new Queue<GrassPatchJob>();
         private static Thread _worker;
 
-        // ---- stand-downs ------------------------------------------------------------------------
-
         // Shared by the class and its nested hook classes, which Harmony patches one by one.
         private static bool PrepareAny() {
             if (!HearthBelowCompat.Loaded) { return true; }
@@ -175,8 +173,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
             return true;
         }
-
-        // ---- queueing ---------------------------------------------------------------------------
 
         // Priority.Last and __runOriginal: see ValheimCommunityPatch.ApplyPatches.
         [HarmonyPrefix]
@@ -327,7 +323,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 }
 
                 try {
-                    if (!job.Cancelled) { job.Build(); }
+                    if (!job.Canceled) { job.Build(); }
                 } catch (Exception e) {
                     job.Error = e;
                 } finally {
@@ -335,8 +331,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 }
             }
         }
-
-        // ---- filling ----------------------------------------------------------------------------
 
         // After the frame's grass update, so patches it queued this frame are not looked at yet.
         [HarmonyPatch(typeof(ClutterSystem), "LateUpdate")]
@@ -356,7 +350,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
                 for (int read = 0; read < Pending.Count; read++) {
                     GrassPatchJob job = Pending[read];
-                    if (job.Cancelled) { continue; }
+                    if (job.Canceled) { continue; }
 
                     if (!stop && job.Done) {
                         if (applied > 0 && Stopwatch.GetTimestamp() - start > budget) {
@@ -429,11 +423,9 @@ namespace ValheimCommunityPatch.Patches.Performance {
         }
 
         private static void Cancel(GrassPatchJob job) {
-            job.Cancelled = true;
+            job.Canceled = true;
             DestroyRetired(job);
         }
-
-        // ---- maintenance ------------------------------------------------------------------------
 
         // ClearAll, TimeoutPatches and a rebuild all free the patch; its build is dropped with it.
         [HarmonyPatch(typeof(ClutterSystem), "FreePatch")]
@@ -486,8 +478,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             [HarmonyPatch("OnDestroy")]
             private static void OnDestroyPostfix(Heightmap __instance) => Terrain.Remove(__instance);
         }
-
-        // ---- verification -----------------------------------------------------------------------
 
         private static int _compared;
         private static int _differed;
