@@ -1,3 +1,4 @@
+using System;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
 
@@ -125,12 +126,27 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         private static void RPC_ShieldBreakSkill(long sender, int skill, float factor) {
             if (Enabled == null || !Enabled.Value) { return; }
 
-            // RaiseSkill on All would create a skill entry with no definition.
+            // A skill no shield raises, or one RaiseSkill would save an entry for with no definition behind it.
             Skills.SkillType type = (Skills.SkillType)skill;
-            if (type == Skills.SkillType.None || type == Skills.SkillType.All) { return; }
-            if (float.IsNaN(factor) || float.IsInfinity(factor) || factor <= 0f) { return; }
+            float limit = BreakSkillFactor(type);
+            if (!(factor > 0f) || limit <= 0f) { return; }
+            if (Player.m_localPlayer?.GetSkills()?.GetSkillDef(type) == null) { return; }
 
-            RaiseLocal(type, factor);
+            RaiseLocal(type, Math.Min(factor, limit));
+        }
+
+        // The most any shield in the game or its mods raises this skill by when it breaks; 0 when none does.
+        private static float BreakSkillFactor(Skills.SkillType skill) {
+            float most = 0f;
+            if (skill == Skills.SkillType.None || ObjectDB.instance == null) { return most; }
+
+            foreach (StatusEffect effect in ObjectDB.instance.m_StatusEffects) {
+                if (effect is SE_Shield shield && shield.m_levelUpSkillOnBreak == skill) {
+                    most = Math.Max(most, shield.m_levelUpSkillFactor);
+                }
+            }
+
+            return most;
         }
 
         // Skills.RaiseSkill, as vanilla's break credit, so status effects do not scale it.

@@ -20,7 +20,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 "Fix Send Failure Log Spam",
                 true,
                 "Stops 'Failed to send data' filling the game log every frame while a connection is backed up " +
-                "(EnableDebugMode still shows it); turning it on needs a game restart.");
+                "(EnableDebugMode still shows it).");
         }
 
         private static readonly MethodInfo ZLogMethod = AccessTools.Method(typeof(ZLog), nameof(ZLog.Log));
@@ -41,9 +41,9 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("SendQueuedPackages")]
         private static IEnumerable<CodeInstruction> SendQueuedPackagesTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
-            if (Enabled == null || !Enabled.Value) { return instructions; }
-
-            return PatchHelper.ReplaceCalls(instructions, ZLogMethod, SinkMethod, "ZSteamSocket.SendQueuedPackages", patched: original);
+            return PatchHelper.ReplaceCalls(
+                instructions, ZLogMethod, SinkMethod, "ZSteamSocket.SendQueuedPackages", patched: original,
+                fix: typeof(SendFailureLogSpamPatch));
         }
     }
 }

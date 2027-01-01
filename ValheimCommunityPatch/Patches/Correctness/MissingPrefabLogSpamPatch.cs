@@ -28,7 +28,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 FixName,
                 true,
                 "Warns once per missing prefab, with a summary at logout, and sends the per-object warnings a " +
-                "removed mod's leftovers cause to debug logging; turning it on needs a game restart.");
+                "removed mod's leftovers cause to debug logging.");
         }
 
         private static readonly MethodInfo LogMethod = AccessTools.Method(typeof(ZLog), nameof(ZLog.Log));
@@ -88,8 +88,6 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("CreateObject")]
         private static IEnumerable<CodeInstruction> CreateObjectTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
-            if (!On) { return instructions; }
-
             return PatchHelper.ReplaceCalls(instructions, LogWarningMethod, MissingSinkMethod, "ZNetScene.CreateObject", patched: original);
         }
 
@@ -97,8 +95,6 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("CreateObjectsSorted")]
         private static IEnumerable<CodeInstruction> CreateObjectsSortedTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
-            if (!On) { return instructions; }
-
             return PatchHelper.ReplaceCalls(instructions, LogMethod, DestroyedSinkMethod, "ZNetScene.CreateObjectsSorted", 1, original);
         }
 
@@ -106,8 +102,6 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("CreateDistantObjects")]
         private static IEnumerable<CodeInstruction> CreateDistantObjectsTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
-            if (!On) { return instructions; }
-
             return PatchHelper.ReplaceCalls(instructions, LogMethod, DestroyedSinkMethod, "ZNetScene.CreateDistantObjects", 1, original);
         }
 

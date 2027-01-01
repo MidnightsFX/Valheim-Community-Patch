@@ -40,9 +40,6 @@ namespace ValheimCommunityPatch {
         private static readonly HashSet<Mesh> Requested = new HashSet<Mesh>();
         private static readonly List<Pending> InProgress = new List<Pending>();
 
-        internal static int GpuReads { get; private set; }
-        internal static int Failures => Failed.Count;
-
         /// <summary>The mesh's data, or null while it is being read; <paramref name="failed"/> when it cannot be.</summary>
         internal static PieceMeshData Get(Mesh mesh, out bool failed) {
             failed = Failed.Contains(mesh);
@@ -110,7 +107,6 @@ namespace ValheimCommunityPatch {
                 }
                 p.Buffers[mesh.vertexBufferCount] = mesh.GetIndexBuffer();
                 p.Requests[mesh.vertexBufferCount] = AsyncGPUReadback.Request(p.Buffers[mesh.vertexBufferCount]);
-                GpuReads++;
                 InProgress.Add(p);
                 return true;
             } catch (Exception e) {

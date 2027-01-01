@@ -355,8 +355,9 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static void Write(Snapshot snapshot) {
             lock (WriteGate) {
                 // Written aside and moved into place, so a quit mid-write never leaves a cut file
-                // under a real name.
-                string temp = snapshot.Path.Substring(0, snapshot.Path.Length - Extension.Length) + TempExtension;
+                // under a real name. The folder is shared by every game running on this PC.
+                string temp = snapshot.Path.Substring(0, snapshot.Path.Length - Extension.Length) +
+                              "." + Guid.NewGuid().ToString("N") + TempExtension;
                 try {
                     Directory.CreateDirectory(System.IO.Path.GetDirectoryName(snapshot.Path));
                     using (FileStream file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16)) {
@@ -391,7 +392,9 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
         }
 
-        // Called under WriteGate, so every temp file left is from a write that never finished.
+        // A temp file this old is from a write that never finished, not one of another game's.
+        private static readonly TimeSpan AbandonedAfter = TimeSpan.FromHours(1);
+
         private static void Trim(string folder) {
             FileInfo[] files = new DirectoryInfo(folder).GetFiles();
             Array.Sort(files, (a, b) => b.LastWriteTimeUtc.CompareTo(a.LastWriteTimeUtc));
@@ -399,7 +402,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             int kept = 0;
             foreach (FileInfo file in files) {
                 if (file.Name.EndsWith(TempExtension, StringComparison.OrdinalIgnoreCase)) {
-                    TryDelete(file.FullName);
+                    if (DateTime.UtcNow - file.LastWriteTimeUtc > AbandonedAfter) { TryDelete(file.FullName); }
                 } else if (file.Name.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) && ++kept > KeepFiles) {
                     TryDelete(file.FullName);
                 }

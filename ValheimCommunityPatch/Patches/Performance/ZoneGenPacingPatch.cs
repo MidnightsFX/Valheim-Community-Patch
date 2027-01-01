@@ -17,7 +17,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
         // How far past the frame rate cap's own frame time a frame must run to count as slow.
         private const float OverCap = 1.25f;
 
-        // After this many consecutive skipped ticks, generate regardless.
         private const int MaxConsecutiveSkips = 4;
 
         private static int _decisionFrame = -1;
@@ -120,10 +119,17 @@ namespace ValheimCommunityPatch.Patches.Performance {
         // budget below the cap's frame time would count every healthy frame as slow.
         private static float SlowFrameMs(int budget) {
             int cap = Application.targetFrameRate;
-            return cap > 0 ? Mathf.Max(budget, OverCap * 1000f / cap) : budget;
+            float capMs = cap > 0 ? 1000f / cap : 0f;
+
+            // With VSync on, the game caps by showing each frame for several refreshes and leaves the target unset.
+            int refreshes = QualitySettings.vSyncCount;
+            double refreshRate = refreshes > 0 ? Screen.currentResolution.refreshRateRatio.value : 0.0;
+            if (refreshRate > 0.0) { capMs = Mathf.Max(capMs, (float)(1000.0 * refreshes / refreshRate)); }
+
+            return Mathf.Max(budget, OverCap * capMs);
         }
 
-        private static bool SkipRequested() {
+        internal static bool SkipRequested() {
             if (!_skipGhostZones) {
                 _skipSince = -1f;
                 _skipExpired = false;

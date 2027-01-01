@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using HarmonyLib;
 using UnityEngine;
 
@@ -25,6 +26,9 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
         // Covers every radius argument vanilla passes; a larger one falls back to the full snapshot.
         private const float BucketMargin = 64f;
+        // Reach past which a mister is checked by every lookup rather than filed under each zone it covers: only a
+        // mod's is this large, and one covering the world would fill tens of thousands of zones.
+        private const float MaxBucketReach = 512f;
         private const int SafetyRefreshFrames = 300;
 
         // Grow-only arrays with live counts, so steady state allocates nothing.
@@ -35,7 +39,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
         private static readonly Dictionary<Vector2s, List<int>> MisterBuckets = new Dictionary<Vector2s, List<int>>();
         private static readonly Stack<List<int>> BucketPool = new Stack<List<int>>();
-        private static readonly List<int> EmptyBucket = new List<int>();
+        private static readonly List<int> Large = new List<int>();
 
         private static bool _mistersDirty = true;
         private static int _misterRebuildFrame = int.MinValue;
@@ -68,6 +72,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 BucketPool.Push(bucket.Value);
             }
             MisterBuckets.Clear();
+            Large.Clear();
 
             for (int i = 0; i < misters.Count; i++) {
                 Mister m = misters[i];
@@ -82,6 +87,11 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 // Insert into every zone the mister's circle plus the query margin overlaps, so a
                 // lookup only ever needs the bucket of its own zone.
                 float reach = m.m_radius + BucketMargin;
+                if (reach > MaxBucketReach) {
+                    Large.Add(i);
+                    continue;
+                }
+
                 Vector2s min = ZoneSystem.GetZone(new Vector3(pos.x - reach, 0f, pos.z - reach));
                 Vector2s max = ZoneSystem.GetZone(new Vector3(pos.x + reach, 0f, pos.z + reach));
                 for (int zx = min.x; zx <= max.x; zx++) {
@@ -98,8 +108,25 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
         }
 
-        private static List<int> BucketAt(Vector3 p) {
-            return MisterBuckets.TryGetValue(ZoneSystem.GetZone(p), out List<int> bucket) ? bucket : EmptyBucket;
+        internal static void OnWorldClosed() {
+            Array.Clear(Misters, 0, Misters.Length);
+            Array.Clear(Demisters, 0, Demisters.Length);
+            MisterCount = 0;
+            DemisterCount = 0;
+            MisterBuckets.Clear();
+            Large.Clear();
+            _mistersDirty = true;
+            _demisterSnapFrame = -1;
+        }
+
+        private static int CandidateCount(Vector3 p, out List<int> bucket) {
+            MisterBuckets.TryGetValue(ZoneSystem.GetZone(p), out bucket);
+            return (bucket != null ? bucket.Count : 0) + Large.Count;
+        }
+
+        private static int Candidate(List<int> bucket, int i) {
+            int filed = bucket != null ? bucket.Count : 0;
+            return i < filed ? bucket[i] : Large[i - filed];
         }
 
         // Demisters move (carried torches, ships), so theirs is taken once per frame.
@@ -145,9 +172,9 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 return false;
             }
 
-            List<int> bucket = BucketAt(p);
-            for (int b = 0; b < bucket.Count; b++) {
-                ref MisterSnap snap = ref Misters[bucket[b]];
+            int count = CandidateCount(p, out List<int> bucket);
+            for (int c = 0; c < count; c++) {
+                ref MisterSnap snap = ref Misters[Candidate(bucket, c)];
                 if (Vector3.Distance(snap.m_pos, p) < snap.m_radius + radius && p.y - radius < snap.m_pos.y + snap.m_height) {
                     __result = true;
                     break;
@@ -165,9 +192,9 @@ namespace ValheimCommunityPatch.Patches.Performance {
             EnsureMisters();
             __result = false;
 
-            List<int> bucket = BucketAt(p);
-            for (int b = 0; b < bucket.Count; b++) {
-                ref MisterSnap snap = ref Misters[bucket[b]];
+            int count = CandidateCount(p, out List<int> bucket);
+            for (int c = 0; c < count; c++) {
+                ref MisterSnap snap = ref Misters[Candidate(bucket, c)];
                 if (ReferenceEquals(snap.m_mister, ignore)) { continue; }
 
                 if (Vector3.Distance(p, snap.m_pos) < snap.m_radius && p.y < snap.m_pos.y + snap.m_height) {
@@ -187,15 +214,15 @@ namespace ValheimCommunityPatch.Patches.Performance {
             EnsureMisters();
 
             // Any qualifying larger mister strictly contains this position, so its circle overlaps
-            // this position's zone and the bucket lookup cannot miss it.
+            // this position's zone and the lookup cannot miss it.
             Vector3 position = __instance.transform.position;
             float radius = __instance.m_radius;
             float height = __instance.m_height;
 
             __result = false;
-            List<int> bucket = BucketAt(position);
-            for (int b = 0; b < bucket.Count; b++) {
-                ref MisterSnap snap = ref Misters[bucket[b]];
+            int count = CandidateCount(position, out List<int> bucket);
+            for (int c = 0; c < count; c++) {
+                ref MisterSnap snap = ref Misters[Candidate(bucket, c)];
                 if (ReferenceEquals(snap.m_mister, __instance)) { continue; }
 
                 if (Vector3.Distance(position, snap.m_pos) + radius + thickness < snap.m_radius
@@ -267,7 +294,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 float sum = 0f;
                 minMistHeight = 99999f;
                 for (int i = 0; i < 20; i++) {
-                    Vector2 circle = Random.insideUnitCircle;
+                    Vector2 circle = UnityEngine.Random.insideUnitCircle;
                     Vector3 probe = position + new Vector3(circle.x, 0f, circle.y) * testRange;
                     float ground = GroundHeight(probe);
                     sum += ground;

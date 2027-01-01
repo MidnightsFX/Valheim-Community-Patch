@@ -61,12 +61,18 @@ namespace ValheimCommunityPatch.Patches.Performance {
         // Set by LimitedSave and read by the two calls right after it in the same DoOperation.
         private static bool _nothingVisible;
 
+        // This fix's own save records the paint it just hashed; anyone else's may follow a change it never saw.
+        private static bool _savingTile;
+
         // A put-off save needs something to run it, so without these hooks every save stays vanilla's.
         private static readonly HookHealth Hooks = new HookHealth(
             typeof(SnowPaintSavePatch),
             FixName,
             () => PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(Game), "Update"), typeof(FrameHook))
                && PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(ZDOMan), nameof(ZDOMan.PrepareSave)), typeof(WorldSaveHook))
+               && PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(ZNetScene), nameof(ZNetScene.Shutdown)), typeof(LogoutHook))
+               && PatchHelper.HasHook(SaveMethod, typeof(UnloadHook))
+               && PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(TerrainComp), "Load"), typeof(UnloadHook))
                && PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(TerrainComp), "OnDestroy"), typeof(UnloadHook)));
 
         // Replaces `this.Save(paintOnly)` with `LimitedSave(this, paintOnly, modifier)`, and sends the
@@ -93,16 +99,17 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
 
             if (saves != 1) {
-                PatchHelper.LogStandDown(Site, $"expected 1 Save call, found {saves}", original, $"{FixName} is inactive here");
+                PatchHelper.LogStandDown(Site, $"expected 1 Save call, found {saves}", original, $"{FixName} is inactive here",
+                    typeof(SnowPaintSavePatch));
                 return source;
             }
 
             // ReplaceCalls hands back what it was given when the count is wrong, and logs why, so a
             // failure is told apart by the replacement it did not make.
-            List<CodeInstruction> poked = PatchHelper.Copy(PatchHelper.ReplaceCalls(codes, PokeMethod, LimitedPokeMethod, Site, 1, original));
+            List<CodeInstruction> poked = PatchHelper.Copy(PatchHelper.ReplaceCalls(codes, PokeMethod, LimitedPokeMethod, Site, 1, original, typeof(SnowPaintSavePatch)));
             if (!poked.Exists(c => c.Calls(LimitedPokeMethod))) { return source; }
 
-            List<CodeInstruction> done = PatchHelper.Copy(PatchHelper.ReplaceCalls(poked, ResetGrassMethod, LimitedResetGrassMethod, Site, 1, original));
+            List<CodeInstruction> done = PatchHelper.Copy(PatchHelper.ReplaceCalls(poked, ResetGrassMethod, LimitedResetGrassMethod, Site, 1, original, typeof(SnowPaintSavePatch)));
             return done.Exists(c => c.Calls(LimitedResetGrassMethod)) ? done : source;
         }
 
@@ -164,9 +171,22 @@ namespace ValheimCommunityPatch.Patches.Performance {
         }
 
         private static void SaveTile(Tile tile, float now) {
-            tile.Comp.Save(true);
+            _savingTile = true;
+            try {
+                tile.Comp.Save(true);
+            } finally {
+                _savingTile = false;
+            }
+
             tile.NextSave = now + (SaveInterval != null ? Mathf.Max(SaveInterval.Value, 0f) : 5f);
             StopWaiting(tile);
+        }
+
+        private static void SaveAllWaiting() {
+            float now = Time.realtimeSinceStartup;
+            while (WaitingTiles.Count > 0) {
+                SaveTile(WaitingTiles[WaitingTiles.Count - 1], now);
+            }
         }
 
         private static void StopWaiting(Tile tile) {
@@ -221,16 +241,35 @@ namespace ValheimCommunityPatch.Patches.Performance {
             // told to flush, so a dedicated server's save can be up to one interval behind them.
             [HarmonyPrefix]
             [HarmonyPatch(nameof(ZDOMan.PrepareSave))]
-            private static void PrepareSavePrefix() {
-                float now = Time.realtimeSinceStartup;
-                while (WaitingTiles.Count > 0) {
-                    SaveTile(WaitingTiles[WaitingTiles.Count - 1], now);
-                }
-            }
+            private static void PrepareSavePrefix() => SaveAllWaiting();
+        }
+
+        // Logging out resets every view before the last save, and the zones unload only after it.
+        [HarmonyPatch(typeof(ZNetScene))]
+        internal static class LogoutHook {
+            [HarmonyPrefix]
+            [HarmonyPatch(nameof(ZNetScene.Shutdown))]
+            private static void ShutdownPrefix() => SaveAllWaiting();
         }
 
         [HarmonyPatch(typeof(TerrainComp))]
         internal static class UnloadHook {
+            // Another tool's edit or another player's save replaces the paint this zone was last compared with, so
+            // the same stroke painted again is news.
+            [HarmonyPostfix]
+            [HarmonyPatch("Save")]
+            private static void SavePostfix(TerrainComp __instance) {
+                if (!_savingTile) { ForgetSeen(__instance); }
+            }
+
+            [HarmonyPostfix]
+            [HarmonyPatch("Load")]
+            private static void LoadPostfix(TerrainComp __instance) => ForgetSeen(__instance);
+
+            private static void ForgetSeen(TerrainComp comp) {
+                if (Tiles.Count > 0 && Tiles.TryGetValue(comp.GetInstanceID(), out Tile tile)) { tile.HasSeen = false; }
+            }
+
             [HarmonyPrefix]
             [HarmonyPatch("OnDestroy")]
             private static void OnDestroyPrefix(TerrainComp __instance) {

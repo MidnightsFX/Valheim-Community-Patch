@@ -21,7 +21,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 "Fix Projectile Rotation Spam",
                 true,
                 "Stops the 'Look rotation viewing vector is zero' log spam from projectiles stalled at zero " +
-                "velocity; turning it on needs a game restart.");
+                "velocity.");
         }
 
         private static readonly MethodInfo LookRotationMethod =
@@ -38,9 +38,9 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("FixedUpdate")]
         private static IEnumerable<CodeInstruction> FixedUpdateTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
-            if (Enabled == null || !Enabled.Value) { return instructions; }
-
-            return PatchHelper.ReplaceCalls(instructions, LookRotationMethod, SafeLookRotationMethod, "Projectile.FixedUpdate", patched: original);
+            return PatchHelper.ReplaceCalls(
+                instructions, LookRotationMethod, SafeLookRotationMethod, "Projectile.FixedUpdate", patched: original,
+                fix: typeof(ProjectileZeroVelocityPatch));
         }
     }
 }

@@ -36,7 +36,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             public ZDO Zdo;
             public int Next;
 
-            // Debug summary.
             public float Started;
             public int Frames;
             public int LastFrame = -1;
@@ -85,12 +84,12 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             IEnumerable<CodeInstruction> spawned = PatchHelper.ReplaceCalls(
                 instructions, SpawnMethod, AccessTools.Method(typeof(DungeonRoomSpreadPatch), nameof(SpawnOrQueue)),
-                "DungeonGenerator.OnRoomLoaded", expected: 1, patched: original);
+                "DungeonGenerator.OnRoomLoaded", expected: 1, patched: original, fix: typeof(DungeonRoomSpreadPatch));
             if (ReferenceEquals(spawned, instructions)) { return instructions; }
 
             IEnumerable<CodeInstruction> released = PatchHelper.ReplaceCalls(
                 spawned, ReleaseMethod, AccessTools.Method(typeof(DungeonRoomSpreadPatch), nameof(ReleaseUnlessQueued)),
-                "DungeonGenerator.OnRoomLoaded", expected: 1, patched: original);
+                "DungeonGenerator.OnRoomLoaded", expected: 1, patched: original, fix: typeof(DungeonRoomSpreadPatch));
             if (ReferenceEquals(released, spawned)) { return instructions; }
 
             return released;
@@ -332,11 +331,21 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
         }
 
-        // Cleared without releasing: shutdown destroys the generators, and each releases in its OnDestroy.
+        // Shutdown destroys the generators, whose OnDestroy releases the room prefabs and the zone flag. Their ZDOs are
+        // pooled by then, and clearing the flag of the zone a pooled one reads as throws, so that part is done here.
         [HarmonyPatch(typeof(ZNetScene), "Shutdown")]
         internal static class ShutdownHook {
             [HarmonyPostfix]
             private static void Postfix() {
+                foreach (Job job in Jobs) {
+                    if (job.Zdo == null || !ReferenceEquals(job.Gen.m_zdoSetToBeLoadingInZone, job.Zdo)) { continue; }
+
+                    job.Gen.m_zdoSetToBeLoadingInZone = null;
+                    if (ZoneSystem.instance.m_loadingObjectsInZones.ContainsKey(job.Zdo.GetSector())) {
+                        ZoneSystem.instance.UnsetLoadingInZone(job.Zdo);
+                    }
+                }
+
                 Jobs.Clear();
                 _frame = -1;
             }

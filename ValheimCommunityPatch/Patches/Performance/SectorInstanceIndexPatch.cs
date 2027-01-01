@@ -1,5 +1,4 @@
 ﻿using System.Collections.Generic;
-using BepInEx.Configuration;
 using HarmonyLib;
 using UnityEngine;
 
@@ -11,19 +10,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
     [ModDisableable]
     [HarmonyPatch(typeof(ZNetScene))]
     internal static class SectorInstanceIndexPatch {
-        internal static ConfigEntry<bool> Verify;
-
-        internal static void BindConfig() {
-            Verify = ValConfig.BindServerConfig(
-                ValConfig.SectionDebug,
-                "Verify Zone Occupancy",
-                false,
-                "Diagnostic. Checks every zone-occupancy answer against vanilla's full walk, uses vanilla's, " +
-                "and logs disagreements (one-off ones near a moving creature are harmless); costs the walk " +
-                "this fix saves.",
-                advanced: true);
-        }
-
         // Zones with a positive count only: Bump removes emptied keys, so presence is the answer.
         private static readonly Dictionary<Vector2s, int> NonDistantCount = new Dictionary<Vector2s, int>();
 
@@ -51,12 +37,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
         internal static bool MaintenanceHealthy => Hooks.Healthy;
 
         private static readonly FixSwitch ApiSwitch = FixRegistry.SwitchOf(typeof(SectorInstanceIndexPatch));
-
-        private const int VerifyReportInterval = 250;
-        private static bool _verifyActive;
-        private static long _verifyComparisons;
-        private static long _verifyDivergences;
-        private static int _comparisonsSinceReport;
 
         // Runs even while the fix is switched off, so the index is right when it is back on.
 
@@ -180,42 +160,9 @@ namespace ValheimCommunityPatch.Patches.Performance {
             // A zone the game files under sector index 0 shares its key with every other such
             // zone, so the tally cannot answer for it. Every zone a dedicated server loads around
             // its own far-off reference position is one.
-            bool indexed = ZoneSystem.SectorToIndex(sector) == ZoneSystem.SectorZero
+            __result = ZoneSystem.SectorToIndex(sector) == ZoneSystem.SectorZero
                 ? AliasedBucketHas(sector)
                 : NonDistantCount.ContainsKey(sector);
-
-            if (Verify != null && Verify.Value) {
-                _verifyActive = true;
-                _verifyComparisons++;
-
-                bool walked = WalkedAnswer(__instance, sector);
-                if (walked != indexed) {
-                    _verifyDivergences++;
-                    Logger.LogWarning(
-                        $"Zone occupancy verify: DIVERGED on zone {sector} (tally: {indexed}, " +
-                        $"walk: {walked}). Vanilla's answer was used. One-off disagreements on " +
-                        "zones holding a moving creature are expected; report this if it " +
-                        "repeats for the same zone.");
-                }
-
-                if (++_comparisonsSinceReport >= VerifyReportInterval) {
-                    _comparisonsSinceReport = 0;
-                    LogVerifySummary("periodic");
-                }
-
-                __result = walked;
-                return false;
-            }
-
-            if (_verifyActive) {
-                _verifyActive = false;
-                LogVerifySummary("final");
-                _verifyComparisons = 0;
-                _verifyDivergences = 0;
-                _comparisonsSinceReport = 0;
-            }
-
-            __result = indexed;
             return false;
         }
 
@@ -236,24 +183,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
 
             return false;
-        }
-
-        // Vanilla's walk, for the verify path only.
-        private static bool WalkedAnswer(ZNetScene scene, Vector2s sector) {
-            foreach (KeyValuePair<ZDO, ZNetView> instance in scene.m_instances) {
-                if ((bool)(Object)instance.Value && !instance.Value.m_distant
-                    && ZoneSystem.GetZone(instance.Value.transform.position) == sector) {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        private static void LogVerifySummary(string kind) {
-            Logger.LogInfo(
-                $"Zone occupancy verify ({kind}): {_verifyComparisons} comparison(s), " +
-                $"{_verifyDivergences} divergence(s).");
         }
     }
 }

@@ -21,7 +21,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 "Fix Equipment Texture Errors",
                 true,
                 "Stops the 'doesn't have a texture property' errors each Deep North Shadow logs when it is " +
-                "created; they still show with EnableDebugMode on; turning it on needs a game restart.");
+                "created; they still show with EnableDebugMode on.");
         }
 
         private static readonly MethodInfo GetTextureMethod =
@@ -60,8 +60,6 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         // Any count is accepted: each swap stands alone, so a game update that adds or removes a
         // texture slot does not switch the fix off.
         private static IEnumerable<CodeInstruction> GuardReads(IEnumerable<CodeInstruction> instructions, string method, MethodBase original) {
-            if (Enabled == null || !Enabled.Value) { return instructions; }
-
             return PatchHelper.ReplaceCalls(instructions, GetTextureMethod, GetTextureIfPresentMethod, "VisEquipment." + method, patched: original);
         }
 

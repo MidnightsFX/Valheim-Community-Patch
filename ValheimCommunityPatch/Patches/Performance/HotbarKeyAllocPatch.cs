@@ -62,7 +62,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
 
             if (replaced != 2) {
-                PatchHelper.LogStandDown("Player.Update", $"expected 2 hotbar key formats, found {replaced}", original);
+                PatchHelper.LogStandDown("Player.Update", $"expected 2 hotbar key formats, found {replaced}", original, fix: typeof(HotbarKeyAllocPatch));
                 return instructions;
             }
 

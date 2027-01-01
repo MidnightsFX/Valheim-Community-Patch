@@ -20,7 +20,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 "Fix Container Log Spam",
                 true,
                 "Stops every chest open, stack-all and take-all writing lines to the game log (EnableDebugMode " +
-                "still shows them); turning it on needs a game restart.");
+                "still shows them).");
         }
 
         private static readonly MethodInfo ZLogMethod = AccessTools.Method(typeof(ZLog), nameof(ZLog.Log));
@@ -37,8 +37,6 @@ namespace ValheimCommunityPatch.Patches.Correctness {
 
         // Only the call is repointed: the message is still built, but the write and its stack trace are the bulk of the cost.
         private static IEnumerable<CodeInstruction> RedirectLogCalls(IEnumerable<CodeInstruction> instructions, string method, MethodBase original) {
-            if (Enabled == null || !Enabled.Value) { return instructions; }
-
             return PatchHelper.ReplaceCalls(instructions, ZLogMethod, SinkMethod, "Container." + method, patched: original);
         }
 

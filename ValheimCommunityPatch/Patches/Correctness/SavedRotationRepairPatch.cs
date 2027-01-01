@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace ValheimCommunityPatch.Patches.Correctness {
     // Saves before 1.0.30 rounded rotations down, leaving building pieces half a degree short of the 22.5 degree steps.
-    // A ZDO.Load postfix turns them back and drops the exact rotations older versions of this mod saved.
+    // A ZDO.Load postfix turns them back, and a LoadChunks postfix marks their chunks changed so the repair is saved.
     // With the admin's opt-in, old buildings return to the angles they were placed at on the next world load.
     [PatchSide(Side.Server)]
     [ModDisableable]
@@ -31,7 +31,8 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         private const int StepsPerPlacement = 45;
         private const int StepsPerTurn = 720;
 
-        private static int _repaired, _unrepaired;
+        private static readonly List<ZDO> Repaired = new List<ZDO>();
+        private static int _unrepaired;
 
         // Prefab hashes with a Piece component, collected as a world starts loading.
         private static HashSet<int> _pieces = new HashSet<int>();
@@ -42,24 +43,25 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         private static bool LooksShifted(Vector3 saved) {
             if (saved.x != 0f || saved.z != 0f) { return false; }
 
-            // A whole number of half degrees, so this is exact.
             int steps = (int)(saved.y * 2f);
             return steps >= 0 && steps < StepsPerTurn && saved.y * 2f == steps && (steps + 1) % StepsPerPlacement == 0;
         }
 
-        // Only the chunked format saves half degrees; the older ones kept rotations whole. The exact
-        // rotation goes whether or not the repair is on, since the game has no use for it.
+        // Only the chunked format saves half degrees; the older ones kept rotations whole.
         [HarmonyPostfix]
         [HarmonyPatch(typeof(ZDO), nameof(ZDO.Load))]
         private static void ZdoLoadPostfix(ZDO __instance, Version.World version) {
             if (version < Version.World.ChunkedSave) { return; }
 
-            // An object that carried one was saved as placed.
-            if (ZDOExtraData.RemoveVec3(__instance.m_uid, ExactRotationKey)) { return; }
-
             // Pieces only: trees and rocks land on these angles by chance.
             Vector3 rotation = __instance.m_rotation;
-            if (!LooksShifted(rotation) || !_pieces.Contains(__instance.GetPrefab())) { return; }
+            if (!LooksShifted(rotation) || !_pieces.Contains(__instance.GetPrefab())) {
+                ZDOExtraData.RemoveVec3(__instance.m_uid, ExactRotationKey);
+                return;
+            }
+
+            // Placed at this angle. The mark stays, or the next load would take the piece for a shifted one.
+            if (ZDOExtraData.GetVec3(__instance.m_uid, ExactRotationKey, out _)) { return; }
 
             if (!Enabled.Value) {
                 _unrepaired++;
@@ -68,7 +70,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
 
             rotation.y = ((int)(rotation.y * 2f) + 1) % StepsPerTurn * 0.5f;
             __instance.m_rotation = rotation;
-            _repaired++;
+            Repaired.Add(__instance);
         }
 
         // The world loads in ZNet.Start, after ZNetScene.Awake has registered every prefab, modded ones
@@ -76,7 +78,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyPrefix]
         [HarmonyPatch(nameof(ZDOMan.LoadChunks))]
         private static void LoadChunksPrefix() {
-            _repaired = 0;
+            Repaired.Clear();
             _unrepaired = 0;
 
             var pieces = new HashSet<int>();
@@ -91,9 +93,20 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyPostfix]
         [HarmonyPatch(nameof(ZDOMan.LoadChunks))]
         private static void LoadChunksPostfix() {
-            if (_repaired > 0) {
-                Logger.LogInfo($"Repair Saved Rotations: turned {_repaired} building piece(s) back by the half degree an earlier save took off.");
+            if (Repaired.Count > 0) {
+                Logger.LogInfo($"Repair Saved Rotations: turned {Repaired.Count} building piece(s) back by the half degree an earlier save took off.");
             }
+
+            // LoadChunks ends by clearing the changed chunks, and only those are written by the next save.
+            foreach (ZDO zdo in Repaired) {
+                if (Game.instance.PortalPrefabHash.Contains(zdo.GetPrefab())) {
+                    ZDOMan.instance.SetDirtyPortals();
+                } else {
+                    ZDOMan.instance.SetDirtySector(zdo);
+                }
+            }
+
+            Repaired.Clear();
 
             if (_unrepaired > 0) {
                 Logger.LogInfo(

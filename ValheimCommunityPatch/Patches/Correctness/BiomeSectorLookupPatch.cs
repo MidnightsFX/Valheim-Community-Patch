@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
@@ -25,7 +24,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 FixName,
                 true,
                 "Makes the player's biome, weather, spawn levels and map biome name match the actual biome " +
-                "near borders, and silences the 'GetBiome error' warning; turning it on needs a game restart.");
+                "near borders, and silences the 'GetBiome error' warning.");
         }
 
         private static readonly MethodInfo GetBiomeSectorMethod = AccessTools.Method(
@@ -134,8 +133,6 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         // on every load but vegetation is saved when land generates, so a corrected lookup there
         // repaints land around its old vegetation and disagrees with peers without the fix.
         private static IEnumerable<CodeInstruction> CorrectLookups(IEnumerable<CodeInstruction> instructions, string site, MethodBase original) {
-            if (Enabled == null || !Enabled.Value) { return instructions; }
-
             return PatchHelper.ReplaceCalls(instructions, GetBiomeSectorMethod, CorrectedSectorMethod, site, expected: 1, patched: original);
         }
 
@@ -158,8 +155,6 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyTranspiler]
         [HarmonyPriority(Priority.Last)]
         private static IEnumerable<CodeInstruction> UpdateBiomeTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
-            if (Enabled == null || !Enabled.Value) { return instructions; }
-
             IEnumerable<CodeInstruction> codes = CorrectLookups(instructions, "Player.UpdateBiome", original);
             return PatchHelper.ReplaceCalls(codes, ZLogWarningMethod, SinkMethod, "Player.UpdateBiome", expected: 1, patched: original);
         }
@@ -203,24 +198,6 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             [HarmonyPatch(typeof(SpawnArea), nameof(SpawnArea.GetLevelUpChance))]
             private static IEnumerable<CodeInstruction> SpawnAreaChance(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
                 CorrectLookups(instructions, "SpawnArea.GetLevelUpChance", original);
-        }
-
-        // Diagnostic only: vanilla rebuilds the grid from scratch on every world load and join.
-        [HarmonyPatch(typeof(AltBiomeWorldData), nameof(AltBiomeWorldData.VerifyBiomeData))]
-        internal static class GridBuildHook {
-            // Only with debug logging on at startup: any hook on world generation turns off Valheim
-            // AVX's parallel terrain build and noise kernels.
-            private static bool Prepare() => Logger.DebugEnabled;
-
-            [HarmonyPrefix]
-            private static void Prefix(out Stopwatch __state) => __state = Stopwatch.StartNew();
-
-            [HarmonyPostfix]
-            private static void Postfix(World world, Stopwatch __state) {
-                Logger.LogDebug(
-                    $"Biome grid for '{world?.m_name}' built in {__state.ElapsedMilliseconds} ms, " +
-                    $"{world?.m_biomeData?.Sectors.Count ?? 0} sectors.");
-            }
         }
     }
 }

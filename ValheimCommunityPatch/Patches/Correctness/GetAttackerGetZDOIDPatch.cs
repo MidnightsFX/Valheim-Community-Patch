@@ -21,7 +21,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 "Fix Rock Hit Crash",
                 true,
                 "Stops hits from mods, or from players the rock's owner has not loaded, leaving part of a " +
-                "leviathan, meteorite or other multi-part rock unbreakable; turning it on needs a game restart.");
+                "leviathan, meteorite or other multi-part rock unbreakable.");
         }
 
         private static readonly MethodInfo GetAttackerMethod = AccessTools.Method(typeof(HitData), nameof(HitData.GetAttacker));
@@ -45,8 +45,6 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             Enabled.Value ? hit.m_attacker : hit.GetAttacker().GetZDOID();
 
         private static IEnumerable<CodeInstruction> Rewrite(IEnumerable<CodeInstruction> instructions, string site, MethodBase original) {
-            if (Enabled == null || !Enabled.Value) { return instructions; }
-
             // Checked here because a pattern built from a null method would match any callvirt.
             if (GetAttackerMethod == null || GetZdoidMethod == null || AttackerIdMethod == null) {
                 PatchHelper.WarnOnce($"{site}: a method this fix needs could not be resolved, so it is inactive here.");

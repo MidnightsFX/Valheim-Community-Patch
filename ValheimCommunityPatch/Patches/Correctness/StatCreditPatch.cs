@@ -102,11 +102,18 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             _sending = false;
         }
 
+        // One entry per shared stat, cheated and not, is well below this. Each takes nine bytes.
+        private const int MaxEntries = 64;
+        private const int EntrySize = 9;
+
         private static void RPC_StatCredit(long sender, ZPackage pkg) {
-            if (!Enabled.Value) { return; }
+            if (!Enabled.Value || Game.instance == null || pkg.Size() < sizeof(int)) { return; }
+
+            int count = pkg.ReadInt();
+            if (count <= 0 || count > MaxEntries || pkg.Size() - pkg.GetPos() < count * EntrySize) { return; }
 
             bool cheatedTool = HasCheatedTool();
-            for (int i = pkg.ReadInt(); i > 0; i--) {
+            for (int i = 0; i < count; i++) {
                 PlayerStatType stat = (PlayerStatType)pkg.ReadInt();
                 bool cheated = pkg.ReadBool();
                 float amount = pkg.ReadSingle();
@@ -117,12 +124,23 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         }
 
         private static void RPC_PlayerKillCredit(long sender, string victim, bool cheated) {
-            if (!Enabled.Value) { return; }
+            if (!Enabled.Value || Game.instance == null || !IsPlayerOnServer(victim)) { return; }
 
             cheated |= HasCheatedTool();
             PlayerProfile profile = Game.instance.GetPlayerProfile();
             profile.IncrementStat(PlayerStatType.PlayerKills, 1f, cheated);
             profile.IncrementStatEnemy(victim, 1f, KillModifiers.MixedAndTotal, cheated);
+        }
+
+        // The name becomes a line in this player's saved kill list.
+        private static bool IsPlayerOnServer(string name) {
+            if (ZNet.instance == null) { return false; }
+
+            foreach (ZNet.PlayerInfo info in ZNet.instance.GetPlayerList()) {
+                if (info.m_name == name) { return true; }
+            }
+
+            return false;
         }
 
         // The owner cannot see another player's items, so each player checks their own.

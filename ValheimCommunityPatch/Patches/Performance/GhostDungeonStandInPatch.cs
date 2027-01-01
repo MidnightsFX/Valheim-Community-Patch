@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
-using BepInEx.Configuration;
 using HarmonyLib;
 using SoftReferenceableAssets;
 using UnityEngine;
@@ -17,18 +16,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
         typeof(DungeonDB.RoomData), typeof(Vector3), typeof(Quaternion), typeof(RoomConnection), typeof(ZoneSystem.SpawnMode))]
     internal static class GhostDungeonStandInPatch {
         private const string FixName = "Fix Background Dungeon Generation";
-
-        internal static ConfigEntry<bool> Verify;
-
-        internal static void BindConfig() {
-            Verify = ValConfig.BindServerConfig(
-                ValConfig.SectionDebug,
-                "Verify Background Dungeon Stand-ins",
-                false,
-                "Diagnostic. Builds both the stand-in and the full model for every room generated ahead of the " +
-                "players, uses the model, and logs any difference; costs what the fix saves.",
-                advanced: true);
-        }
 
         private static readonly MethodBase PlaceRoomTarget = AccessTools.Method(typeof(DungeonGenerator), "PlaceRoom",
             new[] { typeof(DungeonDB.RoomData), typeof(Vector3), typeof(Quaternion), typeof(RoomConnection), typeof(ZoneSystem.SpawnMode) });
@@ -67,7 +54,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 AccessTools.Method(typeof(SoftReferenceUtility), nameof(SoftReferenceUtility.Instantiate),
                     new[] { typeof(SoftReference<GameObject>), typeof(Vector3), typeof(Quaternion), typeof(Transform) }),
                 AccessTools.DeclaredMethod(typeof(GhostDungeonStandInPatch), nameof(RoomModel)),
-                $"{FixName} (DungeonGenerator.PlaceRoom)", expected: 1, patched: original);
+                $"{FixName} (DungeonGenerator.PlaceRoom)", expected: 1, patched: original, fix: typeof(GhostDungeonStandInPatch));
 
         private static GameObject RoomModel(SoftReference<GameObject> prefab, Vector3 position, Quaternion rotation, Transform parent) {
             // A model that stays (or one the layout needs in full) is built by Fix Location Model
@@ -80,13 +67,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 return ModelTemplatePatch.RoomModel(prefab, position, rotation, parent);
             }
 
-            if (Verify == null || !Verify.Value) { return BuildStandIn(asset, position, rotation, parent); }
-
-            GameObject model = prefab.Instantiate(position, rotation, parent);
-            GameObject standIn = BuildStandIn(asset, position, rotation, parent);
-            Compare(asset.name, model, standIn);
-            Object.DestroyImmediate(standIn);
-            return model;
+            return BuildStandIn(asset, position, rotation, parent);
         }
 
         private static readonly Dictionary<int, bool> Eligible = new Dictionary<int, bool>();
@@ -118,8 +99,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static readonly Dictionary<Transform, Transform> Mirrored = new Dictionary<Transform, Transform>();
 
         // Everything the layout, the door and end-cap passes and the saved room list read from a placed room.
-        // Internal so 'Log World Generation Timings' can time it.
-        internal static GameObject BuildStandIn(GameObject asset, Vector3 position, Quaternion rotation, Transform parent) {
+        private static GameObject BuildStandIn(GameObject asset, Vector3 position, Quaternion rotation, Transform parent) {
             Transform source = asset.transform;
 
             // Instantiate(original, position, rotation, parent) places the copy in world space and
@@ -188,69 +168,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
 
             foreach (FieldInfo field in fields) { field.SetValue(to, field.GetValue(from)); }
-        }
-
-        // Rooms compared in the generation running now, and in all generations so far.
-        private static int _verified, _differed;
-        private static int _totalVerified, _totalDiffered;
-
-        // One line per verified dungeon, at the end of its generation.
-        [HarmonyPatch(typeof(DungeonGenerator), nameof(DungeonGenerator.Generate), typeof(int), typeof(ZoneSystem.SpawnMode))]
-        internal static class GenerateHook {
-            [HarmonyPrefix]
-            private static void Prefix() {
-                _verified = 0;
-                _differed = 0;
-            }
-
-            [HarmonyFinalizer]
-            private static void Finalizer(DungeonGenerator __instance) {
-                if (_verified == 0) { return; }
-
-                _totalVerified += _verified;
-                _totalDiffered += _differed;
-                Logger.LogInfo(
-                    $"{FixName}: {__instance.name}: {_verified} room stand-in(s) verified against their models, " +
-                    $"{_differed} differed ({_totalVerified} verified, {_totalDiffered} differed this session).");
-
-                _verified = 0;
-                _differed = 0;
-            }
-        }
-
-        private static void Compare(string name, GameObject model, GameObject standIn) {
-            _verified++;
-
-            RoomConnection[] expected = model.GetComponent<Room>().GetConnections();
-            RoomConnection[] actual = standIn.GetComponent<Room>().GetConnections();
-
-            // PlaceRoom deactivates the room's networked objects before instantiating the model and
-            // creates them itself. One still active in the model saved itself during the copy,
-            // which a stand-in would not do.
-            int networked = model.GetComponentsInChildren<ZNetView>(false).Length;
-
-            string difference = null;
-            if (networked > 0) {
-                difference = $"the model created {networked} networked object(s) of its own";
-            } else if (expected.Length != actual.Length) {
-                difference = $"{expected.Length} connection(s) on the model, {actual.Length} on the stand-in";
-            } else {
-                for (int i = 0; i < expected.Length && difference == null; i++) {
-                    RoomConnection a = expected[i], b = actual[i];
-                    if (a.name != b.name || a.m_type != b.m_type || a.m_entrance != b.m_entrance ||
-                        a.m_allowDoor != b.m_allowDoor || a.m_doorOnlyIfOtherAlsoAllowsDoor != b.m_doorOnlyIfOtherAlsoAllowsDoor) {
-                        difference = $"connection {i} ('{a.name}') differs in name, type or door settings";
-                    } else if (Vector3.Distance(a.transform.position, b.transform.position) > 0.001f ||
-                               Quaternion.Angle(a.transform.rotation, b.transform.rotation) > 0.01f) {
-                        difference = $"connection {i} ('{a.name}') is placed differently";
-                    }
-                }
-            }
-
-            if (difference != null) {
-                _differed++;
-                Logger.LogWarning($"{FixName}: the stand-in for room {name} differs from its model: {difference}.");
-            }
         }
     }
 }

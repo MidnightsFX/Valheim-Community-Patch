@@ -34,11 +34,12 @@ namespace ValheimCommunityPatch.Patches.Terrain {
             if (__instance.m_hmap != null && __instance.m_initialized) { return true; }
 
             // A successful recovery already ran CheckLoad, so vanilla's Update is skipped either way.
-            Recover(__instance);
+            if (Recover(__instance)) { __instance.TryCleanInvalidTCs(); }
             return false;
         }
 
-        // Also called by Fix Terrain Compiler Duplicates, which finds such a compiler when an edit needs it.
+        // Also called by Fix Terrain Compiler Duplicates, which finds such a compiler when an edit needs it. The caller
+        // clears up duplicates afterwards, since that can destroy this one.
         internal static bool Recover(TerrainComp comp) {
             if (Enabled == null || !Enabled.Value) { return false; }
             if (RecoveryFailed.Count > 0 && RecoveryFailed.Contains(comp)) { return false; }
@@ -62,20 +63,9 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                     // Before Initialize: FindTerrainCompiler matches on m_size, still 0 here, so
                     // it cannot return this compiler and can only return a real rival.
                     TerrainComp other = TerrainComp.FindTerrainCompiler(comp.transform.position);
-                    if (other != null && other != comp && ZNetScene.instance != null) {
-                        Logger.LogWarning(
-                            $"Found another terrain compiler at {comp.transform.position}, removing it. " +
-                            "Two compilers in one zone means one of their saved terrain edits would be " +
-                            "discarded at random, so this resolves it the way TerrainComp.Awake does.");
-
-                        // As Awake: ZNetScene.Destroy only deletes the ZDO of an owned object, so an
-                        // unowned rival is claimed first or it would respawn with the zone.
-                        if (other.m_nview != null && other.m_nview.IsValid() && !other.m_nview.HasOwner()) {
-                            other.m_nview.ClaimOwnership();
-                        }
-
-                        ZNetScene.instance.Destroy(other.gameObject);
-                        TerrainComp.s_instances.Remove(other);
+                    if (other != null && other != comp) {
+                        TerrainComp.s_duplicateInstances.Add(other);
+                        TerrainComp.s_duplicateInstances.Add(comp);
                     }
 
                     if (!TerrainComp.s_instances.Contains(comp)) { TerrainComp.s_instances.Add(comp); }

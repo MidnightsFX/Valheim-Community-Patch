@@ -53,16 +53,12 @@ namespace ValheimCommunityPatch {
         private static readonly int ValueNoise = Shader.PropertyToID("_ValueNoise");
         private static readonly int ValueNoiseVertex = Shader.PropertyToID("_ValueNoiseVertex");
 
-        private static readonly Dictionary<int, string> PrefabVerdict = new Dictionary<int, string>();
         private static readonly Dictionary<Material, string> MaterialVerdict = new Dictionary<Material, string>();
         private static readonly List<MonoBehaviour> ScriptBuffer = new List<MonoBehaviour>();
         private static readonly List<MeshRenderer> Renderers = new List<MeshRenderer>();
         private static readonly List<Material> Materials = new List<Material>();
 
-        internal static void Clear() {
-            PrefabVerdict.Clear();
-            MaterialVerdict.Clear();
-        }
+        internal static void Clear() => MaterialVerdict.Clear();
 
         /// <summary>
         /// Fills <paramref name="parts"/>, <paramref name="renderers"/> and <paramref name="groups"/> with what
@@ -76,12 +72,9 @@ namespace ValheimCommunityPatch {
             ZNetView nview = w.m_nview;
             if (nview == null || nview.m_ghost || !nview.IsValid()) { return "not placed"; }
 
-            int prefab = nview.GetZDO().GetPrefab();
-            if (!PrefabVerdict.TryGetValue(prefab, out string verdict)) {
-                verdict = Scripts(w);
-                PrefabVerdict[prefab] = verdict;
-            }
-            if (verdict != null) { return verdict; }
+            // Read from the piece, not its prefab: a mod can add its script to some pieces of a kind and not others.
+            string script = Scripts(w);
+            if (script != null) { return script; }
             if (w.GetComponentInParent<Rigidbody>() != null) { return "moves"; }
 
             Transform wet = w.m_wet != null ? w.m_wet.transform : null;

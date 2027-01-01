@@ -13,14 +13,15 @@ namespace ValheimCommunityPatch {
         // Debug lines go out at Info level with a prefix, because BepInEx hides its own Debug
         // level from the console by default.
         internal static void LogDebug(string message) {
-            if (_debug) { ValheimCommunityPatch.Log.LogInfo("[DEBUG]" + message); }
+            if (_debug) { ValheimCommunityPatch.Log?.LogInfo("[DEBUG]" + message); }
         }
 
-        internal static void LogInfo(string message) => ValheimCommunityPatch.Log.LogInfo(message);
+        // No log before the plugin's Awake, when another mod's early API call can already arrive.
+        internal static void LogInfo(string message) => ValheimCommunityPatch.Log?.LogInfo(message);
 
-        internal static void LogWarning(string message) => ValheimCommunityPatch.Log.LogWarning(message);
+        internal static void LogWarning(string message) => ValheimCommunityPatch.Log?.LogWarning(message);
 
-        internal static void LogError(string message) => ValheimCommunityPatch.Log.LogError(message);
+        internal static void LogError(string message) => ValheimCommunityPatch.Log?.LogError(message);
 
         /// <summary>
         /// A drop-in for ZLog.Log(object) that only writes when debug logging is on. The log-spam

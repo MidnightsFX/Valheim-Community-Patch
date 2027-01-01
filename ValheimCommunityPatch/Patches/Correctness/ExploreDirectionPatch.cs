@@ -67,7 +67,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
 
             if (found == 4) { return codes; }
 
-            PatchHelper.LogStandDown("Player.UpdateStats", $"expected 4 east and west stats the wrong way round, found {found}", original);
+            PatchHelper.LogStandDown("Player.UpdateStats", $"expected 4 east and west stats the wrong way round, found {found}", original, fix: typeof(ExploreDirectionPatch));
             return instructions;
         }
     }

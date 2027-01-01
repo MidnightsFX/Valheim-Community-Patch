@@ -46,6 +46,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         private static readonly Dictionary<Vector2s, float> ArrivingZones = new Dictionary<Vector2s, float>();
         private static readonly List<Vector2s> ArrivingScratch = new List<Vector2s>();
         private static Vector2s s_trackedCenter;
+        private static SimulationDistance s_trackedDistance;
         private static bool s_trackedAny;
         private static float s_lastNewObject;
 
@@ -124,10 +125,20 @@ namespace ValheimCommunityPatch.Patches.Correctness {
 
         private static void TrackNearZones() {
             Vector2s center = ZoneSystem.GetZone(ZNet.instance.GetReferencePosition());
-            if (!s_trackedAny || center.x != s_trackedCenter.x || center.y != s_trackedCenter.y) {
+            SimulationDistance distance = ZNet.instance.GetSyncedSimulationDistance();
+            if (!s_trackedAny || center.x != s_trackedCenter.x || center.y != s_trackedCenter.y || !distance.Equals(s_trackedDistance)) {
                 s_trackedCenter = center;
+                s_trackedDistance = distance;
                 s_trackedAny = true;
-                int near = ZNet.instance.GetSyncedSimulationDistance().NearSimulationDistance;
+
+                // The server stops sending a zone the player has left, so the rest of it may never have come.
+                ArrivingScratch.Clear();
+                foreach (Vector2s zone in ArrivingZones.Keys) {
+                    if (!IsZoneNear(zone)) { ArrivingScratch.Add(zone); }
+                }
+                foreach (Vector2s zone in ArrivingScratch) { ArrivingZones.Remove(zone); }
+
+                int near = distance.NearSimulationDistance;
                 for (int y = center.y - near; y <= center.y + near; y++) {
                     for (int x = center.x - near; x <= center.x + near; x++) {
                         var zone = new Vector2s(x, y);

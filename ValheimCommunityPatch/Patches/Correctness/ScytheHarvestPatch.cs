@@ -21,7 +21,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 "Fix Scythe Harvest",
                 true,
                 "Lets the scythe cut every plant the game marks as harvestable, such as Magecaps, Jotun Puffs, " +
-                "mushrooms, dandelions and thistles; turning it on needs a game restart.");
+                "mushrooms, dandelions and thistles.");
         }
 
         private static readonly MethodInfo GetPickableMethod =
@@ -58,9 +58,9 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("DoMeleeAttack")]
         private static IEnumerable<CodeInstruction> DoMeleeAttackTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
-            if (Enabled == null || !Enabled.Value) { return instructions; }
-
-            return PatchHelper.ReplaceCalls(instructions, GetPickableMethod, FindPickableMethod, "Attack.DoMeleeAttack", expected: 1, patched: original);
+            return PatchHelper.ReplaceCalls(
+                instructions, GetPickableMethod, FindPickableMethod, "Attack.DoMeleeAttack", expected: 1, patched: original,
+                fix: typeof(ScytheHarvestPatch));
         }
     }
 }

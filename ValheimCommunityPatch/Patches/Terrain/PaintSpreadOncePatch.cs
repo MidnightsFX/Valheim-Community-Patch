@@ -41,6 +41,12 @@ namespace ValheimCommunityPatch.Patches.Terrain {
         private static Vector3 _editPos;
         private static TerrainOp.Settings _editSettings;
 
+        internal static void OnWorldClosed() {
+            Records.Clear();
+            Painted.Clear();
+            _editSettings = null;
+        }
+
         // Every zone an edit reaches is painted with the same position and the same settings
         // object (the prefab's, looked up by hash), back to back when one peer owns them all. A
         // zone painted twice under the same key means a second edit on the same spot.

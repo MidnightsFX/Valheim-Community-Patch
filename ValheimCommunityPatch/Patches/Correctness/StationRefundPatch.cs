@@ -82,9 +82,10 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             _target = rpcData == null ? 0L : rpcData.m_targetPeerID;
         }
 
-        [HarmonyPostfix]
+        // A finalizer, so a handler that throws cannot leave the next message looking addressed here.
+        [HarmonyFinalizer]
         [HarmonyPatch(typeof(ZNetView), nameof(ZNetView.HandleRoutedRPC), typeof(ZRoutedRpc.RoutedRPCData))]
-        private static void HandleRoutedRpcPostfix(long __state) => _target = __state;
+        private static void HandleRoutedRpcFinalizer(long __state) => _target = __state;
 
         /// <summary>True when the fix is on and the message being dispatched named this peer alone.</summary>
         private static bool Armed(ZNetView nview) {
@@ -133,16 +134,19 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             return false;
         }
 
-        // The item handler has no owner check in vanilla: a peer that is not the owner writes the slot
-        // into its own copy of the ZDO. Refunding there too could duplicate, so only the two vanilla
-        // guards are mirrored.
+        // The item handler has no owner check in vanilla: a peer that is not the owner writes the slot into its own
+        // copy of the ZDO, which the owner's next update replaces. Skipping it here stops that write, so handing the
+        // item back cannot duplicate it.
         [HarmonyPrefix]
         [HarmonyPatch(typeof(CookingStation), "RPC_AddItem")]
         private static bool CookingStationAddItemPrefix(CookingStation __instance, long sender, string itemName, bool cheated) {
             ZNetView nview = __instance.m_nview;
             if (!Armed(nview)) { return true; }
 
-            string why = !__instance.IsItemAllowed(itemName) ? NotAccepted : __instance.GetFreeSlot() == -1 ? Full : null;
+            string why = !nview.IsOwner() ? NotOwner
+                : !__instance.IsItemAllowed(itemName) ? NotAccepted
+                : __instance.GetFreeSlot() == -1 ? Full
+                : null;
             if (why == null) { return true; }
 
             Refund(__instance, nview, Prefab(itemName), cheated, sender, why);
@@ -191,9 +195,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 return;
             }
 
-            // Decided by ownership, not by why: a cooking station has no owner check, so one that has
-            // changed owner can still reject the item here as full.
-            if (!nview.IsOwner() && ReturnedByAnotherMod(nview, sender)) {
+            if (why == NotOwner && ReturnedByAnotherMod(nview, sender)) {
                 Logger.LogDebug($"{FixName}: {station.name} rejected {prefab.name} from peer {sender} because {why}; another mod returns it.");
                 return;
             }

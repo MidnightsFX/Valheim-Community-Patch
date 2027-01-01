@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
-using BepInEx.Configuration;
 using HarmonyLib;
 using UnityEngine;
 
@@ -16,18 +15,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
     [ModDisableable]
     [HarmonyPatch(typeof(WearNTear))]
     internal static class WearSupportLookupPatch {
-        internal static ConfigEntry<bool> Verify;
-
-        internal static void BindConfig() {
-            Verify = ValConfig.BindServerConfig(
-                ValConfig.SectionDebug,
-                "Verify Support Lookup",
-                false,
-                "Diagnostic. Resolves every support collider through both the lookup table and the game's " +
-                "own walk, acts on the game's answer and logs any disagreement; costs the walk this fix saves.",
-                advanced: true);
-        }
-
         // Both keyed on GetInstanceID(); see TeardownHooks for the rationale and invariant. On
         // the single-probe read path the id lookup costs about as much as the object key it
         // replaced; it is int-keyed so ColliderOwner agrees with RegisteredBy, which is
@@ -43,12 +30,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             "Support lookup",
             () => PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(WearNTear), "SetupColliders"), typeof(WearSupportLookupPatch))
                && PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(WearNTear), "OnDestroy"), typeof(TeardownHooks.PieceHook)));
-
-        private const int VerifyReportInterval = 25000;
-        private static bool _verifyActive;
-        private static long _verifyComparisons;
-        private static long _verifyDivergences;
-        private static int _comparisonsSinceReport;
 
         private static readonly MethodInfo GetComponentInParentMethod =
             AccessTools.Method(typeof(Component), nameof(Component.GetComponentInParent),
@@ -90,7 +71,13 @@ namespace ValheimCommunityPatch.Patches.Performance {
             Collider[] colliders = __instance.m_colliders;
             if (colliders == null) { return; }
 
-            for (int i = 0; i < colliders.Length; i++) { Register(__instance, colliders[i]); }
+            // The array also holds the colliders of a piece nested inside this one, which the game's walk gives to that piece.
+            for (int i = 0; i < colliders.Length; i++) {
+                Collider collider = colliders[i];
+                if (collider != null && ReferenceEquals(collider.GetComponentInParent<WearNTear>(), __instance)) {
+                    Register(__instance, collider);
+                }
+            }
         }
 
         /// <summary>The destroy half, called from TeardownHooks' one WearNTear.OnDestroy postfix.</summary>
@@ -122,54 +109,12 @@ namespace ValheimCommunityPatch.Patches.Performance {
         public static WearNTear ResolveSupport(Collider collider) {
             if (ApiSwitch.Off || !Hooks.Healthy) { return collider.GetComponentInParent<WearNTear>(); }
 
-            if (Verify != null && Verify.Value) {
-                _verifyActive = true;
-                _verifyComparisons++;
-
-                ColliderOwner.TryGetValue(collider.GetInstanceID(), out WearNTear cached);
-                WearNTear walked = collider.GetComponentInParent<WearNTear>();
-
-                // Both-dead counts as agreement: the call sites treat fake-null and null alike.
-                bool cachedDead = cached == null;
-                bool walkedDead = walked == null;
-                if (!(cachedDead && walkedDead) && !ReferenceEquals(cached, walked) && !cachedDead) {
-                    _verifyDivergences++;
-                    Logger.LogError(
-                        $"Support lookup verify: DIVERGED on collider '{collider.name}' " +
-                        $"(table: {(cachedDead ? "null" : cached.name)}, walk: " +
-                        $"{(walkedDead ? "null" : walked.name)}). Vanilla's answer was used. " +
-                        "Please report this - leave 'Verify Support Lookup' on until it is " +
-                        "understood, so every lookup uses the game's own answer.");
-                }
-
-                if (++_comparisonsSinceReport >= VerifyReportInterval) {
-                    _comparisonsSinceReport = 0;
-                    LogVerifySummary("periodic");
-                }
-
-                return walked;
-            }
-
-            if (_verifyActive) {
-                _verifyActive = false;
-                LogVerifySummary("final");
-                _verifyComparisons = 0;
-                _verifyDivergences = 0;
-                _comparisonsSinceReport = 0;
-            }
-
             if (ColliderOwner.TryGetValue(collider.GetInstanceID(), out WearNTear owner)) { return owner; }
 
             WearNTear found = collider.GetComponentInParent<WearNTear>();
             if (found != null) { Register(found, collider); }
 
             return found;
-        }
-
-        private static void LogVerifySummary(string kind) {
-            Logger.LogInfo(
-                $"Support lookup verify ({kind}): {_verifyComparisons} comparison(s), " +
-                $"{_verifyDivergences} divergence(s).");
         }
 
         // Replaces ((IEnumerable<Collider>)m_colliders).Contains(collider) with the same answer

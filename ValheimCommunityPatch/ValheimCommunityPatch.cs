@@ -19,11 +19,12 @@ namespace ValheimCommunityPatch
     [BepInDependency(Patches.Performance.ServerMapCachePatch.ExpandWorldSizeGuid, BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(Patches.Correctness.KallAspectPhasePatch.StarLevelSystemGuid, BepInDependency.DependencyFlags.SoftDependency)]
     [NetworkCompatibility(CompatibilityLevel.VersionCheckOnly, VersionStrictness.Minor)]
+    [SynchronizationMode(AdminOnlyStrictness.IfOnServer)]
     internal class ValheimCommunityPatch : BaseUnityPlugin
     {
         public const string PluginGUID = "MidnightsFX.ValheimCommunityPatch";
         public const string PluginName = "ValheimCommunityPatch";
-        public const string PluginVersion = "0.54.0";
+        public const string PluginVersion = "0.55.0";
 
         internal static ManualLogSource Log;
 
@@ -32,7 +33,6 @@ namespace ValheimCommunityPatch
 
         private readonly Harmony harmony = new Harmony(PluginGUID);
 
-        // No unpatch on exit
         private static bool _quitting;
 
         public void Awake() {
@@ -48,7 +48,7 @@ namespace ValheimCommunityPatch
         }
 
         // Each patch class is applied on its own rather than through Harmony.PatchAll, so one that a
-        // game update broke fails alone.
+        // game update broke takes only its own fix down with it.
         //
         // Three rules every patch class follows:
         //
@@ -61,32 +61,28 @@ namespace ValheimCommunityPatch
         //  - Client-only fixes (see PatchSide) are not applied on a dedicated server. Server fixes
         //    are applied on a client, due to integrated servers
         private void ApplyPatches() {
-            int applied = 0, failed = 0, skipped = 0;
-            int client = 0, server = 0, both = 0;
-
             bool patchEverySide = ValConfig.PatchEverySide != null && ValConfig.PatchEverySide.Value;
+            bool skipClient = RunMode.IsHeadless && !patchEverySide;
+            SortedSet<string> failed = new SortedSet<string>(StringComparer.Ordinal);
 
             foreach (Type type in LoadableTypes()) {
-                // A fix is one top-level patch class. Nested hook classes are patched too, but
-                // counting them would inflate the totals past what the README lists.
-                bool isFix = type.DeclaringType == null;
-
                 try {
                     // Reading the attributes resolves the types they name, which throws for a type
                     // a game update removed, so it belongs inside the try.
                     if (type.GetCustomAttributes(typeof(HarmonyPatch), true).Length == 0) { continue; }
 
+                    if (FixRegistry.HasFailed(type)) { continue; }
+
                     // Its settings did not bind (logged then), so its hooks would read empty entries.
                     if (ValConfig.FailedToBind(type)) {
-                        failed++;
+                        failed.Add((FixRegistry.FixOf(type) ?? type).Name);
                         FixRegistry.RecordFailed(type);
                         continue;
                     }
 
                     Side side = PatchSideAttribute.Of(type);
 
-                    if (side == Side.Client && RunMode.IsHeadless && !patchEverySide) {
-                        if (isFix) { skipped++; }
+                    if (side == Side.Client && skipClient) {
                         FixRegistry.RecordSkipped(type);
                         Log.LogDebug($"Skipped {type.Name}: client-only, and this process is headless.");
                         continue;
@@ -96,27 +92,25 @@ namespace ValheimCommunityPatch
                     // startup for a mod they know (HearthBelow, NPS, SLS).
                     List<MethodInfo> patched = harmony.CreateClassProcessor(type).Patch();
                     FixRegistry.RecordPatched(type, patched != null && patched.Count > 0);
-                    if (isFix) {
-                        applied++;
-                        switch (side) {
-                            case Side.Client: client++; break;
-                            case Side.Server: server++; break;
-                            default: both++; break;
-                        }
-                    }
                     Log.LogDebug($"Applied {type.Name} {PatchSideAttribute.Tag(side)}.");
                 } catch (Exception ex) {
-                    failed++;
-                    FixRegistry.RecordFailed(type);
                     Log.LogError($"Could not apply {type.Name}: {ex}");
+                    failed.Add((FixRegistry.FixOf(type) ?? type).Name);
+                    FixRegistry.RecordFailed(type);
+                    PatchHelper.RemoveHooks(harmony, type);
                 }
             }
 
             HookAudit.Snapshot(harmony);
 
-            // Broken down by side so a one-sided install can see what it actually got.
-            Log.LogInfo($"{applied} fix(es) applied: {server} server, {both} both, {client} client.");
+            List<Side> applied = FixRegistry.FixesWith(FixRegistry.Outcome.Applied).ConvertAll(PatchSideAttribute.Of);
+            Log.LogInfo(
+                $"{applied.Count} fix(es) applied: {applied.Count(side => side == Side.Server)} server, " +
+                $"{applied.Count(side => side == Side.Both)} both, {applied.Count(side => side == Side.Client)} client.");
 
+            int skipped = skipClient
+                ? FixRegistry.FixesWith(FixRegistry.Outcome.NotApplied).Count(fix => PatchSideAttribute.Of(fix) == Side.Client)
+                : 0;
             if (skipped > 0) {
                 Log.LogInfo(
                     $"{skipped} client-only fix(es) not applied: this process has no graphics device, " +
@@ -124,10 +118,10 @@ namespace ValheimCommunityPatch
                     "set 'Patch Every Side' in the config.");
             }
 
-            if (failed > 0) {
+            if (failed.Count > 0) {
                 Log.LogWarning(
-                    $"{failed} fix(es) failed. The failures above are usually caused by a Valheim " +
-                    "update changing a patched method; the remaining fixes are unaffected.");
+                    $"{failed.Count} fix(es) failed and are off: {string.Join(", ", failed)}. The failures above are " +
+                    "usually caused by a Valheim update changing a patched method; the remaining fixes are unaffected.");
             }
         }
 
@@ -153,10 +147,10 @@ namespace ValheimCommunityPatch
 
             UnityEngine.Application.quitting -= OnQuitting;
 
-            // Fixes that removed entries from a vanilla collection have to put them back before
-            // the patches that would have restored them go away.
-            Patches.Performance.ZsfxIdleDormancyPatch.RestoreAll();
-            harmony?.UnpatchSelf();
+            // Before the hooks that would otherwise hand things back to the game go away.
+            FixRegistry.TurnOffAll();
+            Patches.Performance.ModelTemplatePatch.DropAll();
+            harmony.UnpatchSelf();
         }
     }
 }

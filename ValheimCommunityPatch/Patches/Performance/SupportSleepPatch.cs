@@ -9,35 +9,16 @@ namespace ValheimCommunityPatch.Patches.Performance {
     // Large bases stop spending their wear updates re-proving support that has not changed.
     //
     // Fix Idle Wear Visits: WearNTearUpdater runs every loaded piece's UpdateWear even when none of its inputs changed.
-    // A prefix on UpdateWear skips the visit while support sleeps and every wear input is quiet (WearBlockReason).
+    // A prefix on UpdateWear skips the visit while support sleeps and every wear input is quiet (WearMaySleep).
     // Idle pieces in a large base cost almost nothing per sweep.
     [PatchSide(Side.Both)]
     [ModDisableable]
     [HarmonyPatch(typeof(WearNTear))]
     internal static class SupportSleepPatch {
-        internal static ConfigEntry<bool> Verify;
-        internal static ConfigEntry<bool> WearVerify;
         internal static ConfigEntry<float> WakeEpsilon;
         internal static ConfigEntry<int> QuietBackoff;
-        internal static ConfigEntry<bool> WakeStats;
 
         internal static void BindConfig() {
-            Verify = ValConfig.BindServerConfig(
-                ValConfig.SectionDebug,
-                "Verify Support Sleep",
-                false,
-                "Diagnostic. Runs the vanilla support check on every visit and logs any piece predicted " +
-                "quiet whose support changed; costs everything 'Fix Idle Support Checks' saves.",
-                advanced: true);
-
-            WearVerify = ValConfig.BindServerConfig(
-                ValConfig.SectionDebug,
-                "Verify Wear Sleep",
-                false,
-                "Diagnostic. Runs every wear visit and logs any piece predicted quiet whose support, health " +
-                "or wetness changed; costs everything 'Fix Idle Wear Visits' saves.",
-                advanced: true);
-
             WakeEpsilon = ValConfig.BindServerConfig(
                 ValConfig.SectionPerformance,
                 "Support Change Threshold",
@@ -59,14 +40,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 advanced: true,
                 valMin: 0,
                 valMax: 10);
-
-            WakeStats = ValConfig.BindServerConfig(
-                ValConfig.SectionDebug,
-                "Log Support Wake Stats",
-                false,
-                "Diagnostic. Logs a breakdown of support wakes every 30 s, used to size 'Support Change " +
-                "Threshold'; one physics query per 32 support re-checks makes it cheap but not free.",
-                advanced: true);
         }
 
         // Bounds how stale a value can get, a few minutes at most, if a mod moves built pieces without a wake.
@@ -98,7 +71,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             // The grid cells holding this piece; null while unregistered.
             public Cell[] m_cells;
 
-            // For the wear visit; see WearBlockReason.
+            // For the wear visit; see WearMaySleep.
             public bool m_wetSleepable;    // last ran visit found it roofed and dry (may sleep while wet)
             public bool m_wearWake;        // damage/repair/roof-change; next visit must run
             public bool m_geoCached;       // position captured (static pieces, captured once)
@@ -161,6 +134,12 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
         // This frame's destroy wakes, and the pooled per-cell scratch the flush buckets them into.
         private static readonly List<WakeBox> PendingWakes = new List<WakeBox>();
+
+        // Trees and rocks on their way out. Their colliders stay until the end of the frame, so a piece woken sooner
+        // would still find its support there and settle on it again.
+        private static readonly List<WakeBox> DyingSupports = new List<WakeBox>();
+        private static readonly List<Collider> ColliderScratch = new List<Collider>();
+        private static int _dyingFrame;
         private static readonly Dictionary<long, List<int>> WakeCells = new Dictionary<long, List<int>>();
         private static readonly Stack<List<int>> WakeCellPool = new Stack<List<int>>();
 
@@ -180,122 +159,19 @@ namespace ValheimCommunityPatch.Patches.Performance {
                && HasOwnHook("ApplyDamage")
                && HasOwnHook("RPC_Repair")
                && HasOwnHook("UpdateCover")
-               && PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(WearNTearUpdater), "Update"), typeof(UpdaterHook)));
+               && HasOwnHook("RPC_SetSnow")
+               && PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(WearNTearUpdater), "Update"), typeof(UpdaterHook))
+               && PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(ZNetScene), "Destroy"), typeof(SupportDeathHook))
+               && PatchHelper.HasHook(
+                   AccessTools.DeclaredMethod(typeof(ZNetScene), "OnZDODestroyed"), typeof(SupportDeathHook)));
 
         private static bool HasOwnHook(string wearNTearMethod) =>
             PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(WearNTear), wearNTearMethod), typeof(SupportSleepPatch));
-
-        // "Log Support Wake Stats" counters. The flag is refreshed once a frame so the hot paths
-        // read a field, not a config entry.
-        private static bool _statsOn;
-        private static float _statsSince;
-        private static long _statVisits, _statFirstCompute, _statIdentical;
-
-        // Relative to the material's maximum, which runs from 100 (wood) to 5000 (ancient).
-        private static long _statRelTenth, _statRelOne, _statRelTen, _statRelHuge;
-        private static long _statWaves, _wakeCandidates, _wakeWoken, _wakeCellsSkipped;
-
-        // The out-of-area max-support stamp (see SkipOutOfAreaStamp): stamps skipped, stored
-        // placeholders put back, wear visits that changed support outside UpdateSupport,
-        // recomputes leaving max, recomputes arriving at max.
-        private static long _statStampSkipped, _statStampRepaired, _statUnhandledChange;
-        private static long _statLeftMax, _statReachedMax;
-        private static long _statWeakDeferred;
-
-        // One recompute in ProbeInterval re-runs its overlap query with a larger buffer, to report how often
-        // vanilla's 128-collider buffer truncates. Sampled because it is a real physics query.
-        private const int ProbeInterval = 32;
-        private static readonly Collider[] ProbeBuffer = new Collider[512];
-        private static int _probeCountdown;
-        private static long _probeBoxes, _probeSaturated, _probeWorst;
-
-        private const float WakeStatsIntervalSeconds = 30f;
-
-        private static void SampleWakeStats() {
-            bool on = WakeStats != null && WakeStats.Value;
-            if (on != _statsOn) {
-                _statsOn = on;
-                _statsSince = Time.time;
-                ClearWakeStats();
-                if (!on) { return; }
-            }
-
-            if (!on || Time.time - _statsSince < WakeStatsIntervalSeconds) { return; }
-
-            float seconds = Time.time - _statsSince;
-            Logger.LogInfo(
-                $"Support wake stats ({seconds:F0}s): {_statVisits} recompute(s) - " +
-                $"{_statFirstCompute} first, {_statIdentical} identical; changed by " +
-                $"<=0.1% {_statRelTenth}, <=1% {_statRelOne}, <=10% {_statRelTen}, " +
-                $">10% {_statRelHuge} of max support. {_statWaves} wave(s) fanned out over " +
-                $"{_wakeCandidates} candidate(s), waking {_wakeWoken}; " +
-                $"{_wakeCellsSkipped} fully-awake cell(s) skipped. " +
-                $"Weak wakes deferred by settled pieces: {_statWeakDeferred}. " +
-                $"Out-of-area max-support stamps skipped {_statStampSkipped}, stored " +
-                $"placeholders put back {_statStampRepaired}, changes outside a recompute " +
-                $"{_statUnhandledChange}; changes leaving max {_statLeftMax}, reaching max " +
-                $"{_statReachedMax}. " +
-                $"Overlap probe (1 in {ProbeInterval}): {_probeBoxes} box(es), {_probeSaturated} " +
-                $"at or over the {WearNTear.s_tempColliders.Length} limit, worst {_probeWorst}.");
-
-            _statsSince = Time.time;
-            ClearWakeStats();
-        }
-
-        // Same boxes and layer mask as vanilla with four times the buffer, so a result at or above vanilla's
-        // array length is a box vanilla truncated.
-        private static void ProbeOverlapLimit(WearNTear piece) {
-            List<WearNTear.BoundData> bounds = piece.m_bounds;
-            if (bounds == null || WearNTear.s_rayMask == 0) { return; }
-
-            int vanillaLimit = WearNTear.s_tempColliders.Length;
-
-            for (int i = 0; i < bounds.Count; i++) {
-                WearNTear.BoundData bound = bounds[i];
-                int found = Physics.OverlapBoxNonAlloc(
-                    bound.m_pos, bound.m_size, ProbeBuffer, bound.m_rot, WearNTear.s_rayMask);
-
-                _probeBoxes++;
-                if (found >= vanillaLimit) { _probeSaturated++; }
-                if (found > _probeWorst) { _probeWorst = found; }
-            }
-        }
-
-        private static void ClearWakeStats() {
-            _statVisits = 0;
-            _statFirstCompute = 0;
-            _statIdentical = 0;
-            _statRelTenth = 0;
-            _statRelOne = 0;
-            _statRelTen = 0;
-            _statRelHuge = 0;
-            _statWaves = 0;
-            _wakeCandidates = 0;
-            _wakeWoken = 0;
-            _wakeCellsSkipped = 0;
-            _statStampSkipped = 0;
-            _statStampRepaired = 0;
-            _statUnhandledChange = 0;
-            _statWeakDeferred = 0;
-            _statLeftMax = 0;
-            _statReachedMax = 0;
-            _probeBoxes = 0;
-            _probeSaturated = 0;
-            _probeWorst = 0;
-        }
-
-        private const int VerifyReportInterval = 25000;
-        private static bool _verifyActive;
-        private static long _verifyEvaluated;
-        private static long _verifyWouldSkip;
-        private static long _verifyDivergences;
-        private static int _evaluatedSinceReport;
 
         internal struct Snapshot {
             public PieceState m_state;
             public float m_prevSupport;
             public bool m_skipped;
-            public bool m_predictedSkip;
         }
 
         // The only writer of m_dirty: the cells' clean counts are exact only if every transition passes here.
@@ -324,20 +200,12 @@ namespace ValheimCommunityPatch.Patches.Performance {
             return state;
         }
 
-        // 0 when the support check may sleep, else the first failing condition, for the verify summary. Dirty is
-        // split into wakes that must run and ones the backoff would defer.
-        private static readonly string[] SupportBlockNames = {
-            "sleepable", "support-cold", "dirty-structural", "streak-cap", "unsupported",
-            "dirty-unsettled",
-        };
-        private static readonly long[] SupportBlockCounts = new long[6];
-
-        private static int SupportBlockReason(WearNTear piece, PieceState state) {
-            if (!state.m_computed) { return 1; }
-            if (state.m_dirty && !MayDeferWeakWake(state)) { return state.m_strongWake ? 2 : 5; }
-            if (state.m_skips >= MaxSkipStreak) { return 3; }
-            if (piece.m_support < piece.GetMinSupport()) { return 4; }
-            return 0;
+        private static bool SupportMaySleep(WearNTear piece, PieceState state) {
+            return state.m_computed
+                && (!state.m_dirty || MayDeferWeakWake(state))
+                && state.m_skips < MaxSkipStreak
+                && piece.m_support >= piece.GetMinSupport()
+                && piece.m_staticPosition;
         }
 
         // The one heuristic here. While anything streams in, a large base keeps recomputing support that comes out
@@ -376,39 +244,9 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 __state.m_prevSupport = stored;
             }
 
-            int blockReason = SupportBlockReason(__instance, state);
-            bool wouldSkip = blockReason == 0;
-
-            if (Verify != null && Verify.Value) {
-                _verifyActive = true;
-                _verifyEvaluated++;
-                SupportBlockCounts[blockReason]++;
-                if (wouldSkip) { _verifyWouldSkip++; }
-                __state.m_predictedSkip = wouldSkip;
-
-                if (++_evaluatedSinceReport >= VerifyReportInterval) {
-                    _evaluatedSinceReport = 0;
-                    LogVerifySummary("periodic");
-                }
-
-                return true;
-            }
-
-            if (_verifyActive) {
-                _verifyActive = false;
-                LogVerifySummary("final");
-                _verifyEvaluated = 0;
-                _verifyWouldSkip = 0;
-                _verifyDivergences = 0;
-                _evaluatedSinceReport = 0;
-                _wearSkipped = 0;
-                System.Array.Clear(SupportBlockCounts, 0, SupportBlockCounts.Length);
-            }
-
-            if (wouldSkip) {
+            if (SupportMaySleep(__instance, state)) {
                 state.m_skips++;
                 __state.m_skipped = true;
-                if (_statsOn && state.m_dirty) { _statWeakDeferred++; }
                 return false;
             }
 
@@ -432,38 +270,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             float epsilon = WakeEpsilon != null ? WakeEpsilon.Value : 0f;
             bool changed = epsilon > 0f ? delta > epsilon : delta != 0f;
 
-            if (_statsOn) {
-                _statVisits++;
-                if (!state.m_computed) { _statFirstCompute++; }
-                else if (delta == 0f) { _statIdentical++; }
-                else {
-                    float maxSupport = __instance.GetMaxSupport();
-                    float relative = maxSupport > 0f ? delta / maxSupport : 1f;
-
-                    if (relative <= 0.001f) { _statRelTenth++; }
-                    else if (relative <= 0.01f) { _statRelOne++; }
-                    else if (relative <= 0.1f) { _statRelTen++; }
-                    else { _statRelHuge++; }
-
-                    if (__state.m_prevSupport.Equals(maxSupport)) { _statLeftMax++; }
-                    if (__instance.m_support.Equals(maxSupport)) { _statReachedMax++; }
-                }
-
-                if (--_probeCountdown <= 0) {
-                    _probeCountdown = ProbeInterval;
-                    ProbeOverlapLimit(__instance);
-                }
-            }
-
-            if (__state.m_predictedSkip && changed) {
-                _verifyDivergences++;
-                Logger.LogError(
-                    $"Support sleep verify: DIVERGED on '{__instance.name}' - predicted quiet, " +
-                    $"but support changed {__state.m_prevSupport} -> {__instance.m_support}. " +
-                    "A wake signal is missing. Please report this - leave 'Verify Support " +
-                    "Sleep' on until it is understood.");
-            }
-
             state.m_computed = true;
             state.m_realSupport = __instance.m_support;
             state.m_hasRealSupport = true;
@@ -478,8 +284,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
             // The relaxation wave: a changed value is exactly the event neighbors must see.
             if (changed) {
-                if (_statsOn) { _statWaves++; }
-
                 // A neighbor's value moving is the WEAK signal: it is what the backoff above is
                 // allowed to defer, precisely because it is the one wake that a piece with a flat
                 // history can afford to see late.
@@ -503,12 +307,14 @@ namespace ValheimCommunityPatch.Patches.Performance {
         // out-of-area stamp did not run on this visit.
         private static WearNTear _supportVisitedFor;
 
-        // The conditions for skipping a whole UpdateWear visit, tested in WearBlockReason:
+        // The conditions for skipping a whole UpdateWear visit, tested in WearMaySleep:
         //  - the support half would sleep;
         //  - this machine owns the piece (a non-owner's visit is what shows remote damage);
         //  - the world is dry, or the last visit found the piece roofed and dry; exposed pieces never sleep while wet;
         //  - the piece is above y=35, higher than any wave, so IsUnderWater needs no physics query;
         //  - its biome is known and not Ashlands, whose ash and lava timers must run;
+        //  - no snow is falling on it or lying deep on it, since both act once per visit;
+        //  - it does not move, belong to an event or stand outside the biome it needs, which all act once per visit;
         //  - it is inside the active area (SkipOutOfAreaStamp handles the rest);
         //  - it was not damaged or repaired since its last visit.
 
@@ -518,6 +324,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         // biome border flips it every few steps. A value counts once it has held this long.
         private const float WeatherDebounceSeconds = 5f;
 
+        private static bool _snowing;
         private static bool _worldWet = true;
         private static bool _pendingWet = true;
         private static float _pendingSince;
@@ -535,9 +342,10 @@ namespace ValheimCommunityPatch.Patches.Performance {
             [HarmonyPatch("Update")]
             private static void UpdatePrefix() {
                 // Before the updater's own sleep check, so deaths queued last frame are drained every frame.
+                ReleaseDyingSupports();
                 FlushDestroyWakes();
-                SampleWakeStats();
 
+                _snowing = EnvMan.instance != null && EnvMan.instance.GetSnowBuildup() > 0f;
                 bool wet = EnvMan.IsWet();
                 if (wet != _pendingWet) {
                     _pendingWet = wet;
@@ -571,55 +379,45 @@ namespace ValheimCommunityPatch.Patches.Performance {
         internal struct WearSnapshot {
             public PieceState m_state;
             public float m_prevSupport;
-            public float m_prevHealthPct;
-            public bool m_prevRainWet;
             public bool m_skipped;
-            public bool m_predictedSkip;
         }
 
-        // For the support verify's summary.
-        private static long _wearSkipped;
-
-        private static long _wearVisits;
-        private static long _wearWouldSkip;
-        private static long _wearDivergences;
-        private static int _wearSinceReport;
-        private static bool _wearVerifyActive;
-
-        // 0 when the visit may sleep, else the first failing condition, for the verify summary.
-        private static readonly string[] WearBlockNames = {
-            "sleepable", "damage-wake", "wet-exposed", "support-cold", "geometry/waterline",
-            "biome", "outside-ring", "not-owner", "support-dirty", "streak-cap", "unsupported",
-        };
-        private static readonly long[] WearBlockCounts = new long[11];
-
-        private static int WearBlockReason(WearNTear piece, PieceState state) {
-            if (state.m_wearWake) { return 1; }
+        private static bool WearMaySleep(WearNTear piece, PieceState state) {
+            if (state.m_wearWake) { return false; }
 
             // A roof keeps the rain branch inert while wet, and UpdateCover, which this fix never skips, keeps
             // m_haveRoof fresh. A piece never visited has m_wetSleepable false, so its first visit always runs.
-            if (_worldWet && !state.m_wetSleepable) { return 2; }
+            if (_worldWet && !state.m_wetSleepable) { return false; }
 
             // Reset by UpdateSupport's postfix, or by the wear visit for pieces that have no support wear.
-            if (state.m_skips >= MaxSkipStreak) { return 9; }
+            if (state.m_skips >= MaxSkipStreak) { return false; }
 
             // Vanilla never calls UpdateSupport for a piece without support wear, so it never becomes computed.
             if (piece.m_noSupportWear) {
-                if (!state.m_computed) { return 3; }
+                if (!state.m_computed) { return false; }
                 // Without the backoff here too, a piece whose support half would sleep still pays for the full visit.
-                if (state.m_dirty && !MayDeferWeakWake(state)) { return 8; }
-                if (piece.m_support < piece.GetMinSupport()) { return 10; }
+                if (state.m_dirty && !MayDeferWeakWake(state)) { return false; }
+                if (piece.m_support < piece.GetMinSupport()) { return false; }
             }
 
-            if (!state.m_geoCached || state.m_y <= NeverUnderwaterY) { return 4; }
+            if (!state.m_geoCached || state.m_y <= NeverUnderwaterY) { return false; }
             if (piece.m_biome == Heightmap.Biome.None || piece.m_biome == Heightmap.Biome.AshLands
-                || piece.m_inAshlands) { return 5; }
+                || piece.m_inAshlands) { return false; }
 
-            if (OutsideCachedRing(state)) { return 6; }
+            // Overnight snow is applied on the next visit, to a piece whose roof is worked out there too.
+            if (piece.m_biome == Heightmap.Biome.DeepNorth
+                && (piece.m_addPreSnow || (!piece.m_haveRoof && (_snowing || piece.m_snowBuildup >= 1f)))) { return false; }
 
-            if (!piece.m_nview.IsValid() || !piece.m_nview.IsOwner()) { return 7; }
+            if (!piece.m_staticPosition || !string.IsNullOrEmpty(piece.m_requiredPersistentEvent)
+                || (piece.m_requiredBiome != Heightmap.Biome.None && (piece.m_requiredBiome & piece.m_biome) == 0)) {
+                return false;
+            }
 
-            return 0;
+            if (OutsideCachedRing(state)) { return false; }
+
+            if (!piece.m_nview.IsValid() || !piece.m_nview.IsOwner()) { return false; }
+
+            return true;
         }
 
         // ZNetScene.PointInsideActiveArea negated, without the array Utils.ChebyshevDistance allocates.
@@ -646,41 +444,9 @@ namespace ValheimCommunityPatch.Patches.Performance {
             PieceState state = GetState(__instance);
             __state.m_state = state;
 
-            int blockReason = WearBlockReason(__instance, state);
-            bool wouldSkip = blockReason == 0;
-
-            if (WearVerify != null && WearVerify.Value) {
-                _wearVerifyActive = true;
-                _wearVisits++;
-                WearBlockCounts[blockReason]++;
-                if (wouldSkip) { _wearWouldSkip++; }
-                __state.m_predictedSkip = wouldSkip;
-                __state.m_prevHealthPct = __instance.m_healthPercentage;
-                __state.m_prevRainWet = __instance.m_rainWet;
-
-                if (++_wearSinceReport >= 25000) {
-                    _wearSinceReport = 0;
-                    LogWearVerifySummary("periodic");
-                }
-
-                // Also while verifying: the stamp changes only the stored value, which the verify does not compare.
-                return !SkipOutOfAreaStamp(__instance, state, time, ref __state);
-            }
-
-            if (_wearVerifyActive) {
-                _wearVerifyActive = false;
-                LogWearVerifySummary("final");
-                _wearVisits = 0;
-                _wearWouldSkip = 0;
-                _wearDivergences = 0;
-                _wearSinceReport = 0;
-                System.Array.Clear(WearBlockCounts, 0, WearBlockCounts.Length);
-            }
-
-            if (wouldSkip) {
+            if (WearMaySleep(__instance, state)) {
                 state.m_skips++;
                 __state.m_skipped = true;
-                _wearSkipped++;
                 return false;
             }
 
@@ -699,7 +465,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             if (!ZNetScene.instance.OutsideActiveArea(piece.transform.position)) { return false; }
 
             snapshot.m_skipped = true;
-            if (_statsOn && !piece.m_support.Equals(piece.GetMaxSupport())) { _statStampSkipped++; }
             RepairStampedSupport(piece, state);
             return true;
         }
@@ -712,18 +477,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
             PieceState state = __state.m_state;
             if (state != null) {
-                if (__state.m_predictedSkip
-                    && (!__instance.m_support.Equals(__state.m_prevSupport)
-                        || !__instance.m_healthPercentage.Equals(__state.m_prevHealthPct)
-                        || __instance.m_rainWet != __state.m_prevRainWet)) {
-                    _wearDivergences++;
-                    Logger.LogError(
-                        $"Wear sleep verify: DIVERGED on '{__instance.name}' - predicted quiet, " +
-                        "but the visit changed support, health or wetness. A wake signal is " +
-                        "missing. Please report this - leave 'Verify Wear Sleep' on until it is " +
-                        "understood, so every visit runs the game's own way.");
-                }
-
                 // m_haveRoof can be stale after a dry spell; harmless, since UpdateCover corrects it within seconds of rain
                 // and rain wear needs a full wet minute.
                 state.m_wetSleepable = __instance.m_haveRoof && !__instance.m_rainWet;
@@ -753,8 +506,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
             // Written without UpdateSupport (destruction zeroes it, a mod may stamp it), so the piece must not sleep on
             // it and its neighbors are told.
-            if (_statsOn) { _statUnhandledChange++; }
-
             PieceState changedState = GetState(__instance);
             SetDirty(changedState, true, true);
             DirtyNeighbors(__instance, changedState, true);
@@ -774,7 +525,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             if (!zdo.GetFloat(ZDOVars.s_support, out float stored) || !stored.Equals(maxSupport)) { return; }
 
             zdo.Set(ZDOVars.s_support, state.m_realSupport);
-            if (_statsOn) { _statStampRepaired++; }
         }
 
         // A roof change alters whether a piece may sleep while wet, so the next visit runs and records it again.
@@ -801,6 +551,12 @@ namespace ValheimCommunityPatch.Patches.Performance {
         [HarmonyPostfix]
         [HarmonyPatch("RPC_Repair")]
         private static void RPC_RepairPostfix(WearNTear __instance) {
+            if (States.TryGetValue(__instance.GetInstanceID(), out PieceState state)) { state.m_wearWake = true; }
+        }
+
+        [HarmonyPostfix]
+        [HarmonyPatch("RPC_SetSnow")]
+        private static void RPC_SetSnowPostfix(WearNTear __instance) {
             if (States.TryGetValue(__instance.GetInstanceID(), out PieceState state)) { state.m_wearWake = true; }
         }
 
@@ -954,14 +710,10 @@ namespace ValheimCommunityPatch.Patches.Performance {
                     if (!Grid.TryGetValue(CellKey(x, z), out Cell cell)) { continue; }
 
                     // Every piece here is already awake.
-                    if (cell.m_clean == 0) {
-                        if (_statsOn) { _wakeCellsSkipped++; }
-                        continue;
-                    }
+                    if (cell.m_clean == 0) { continue; }
 
                     GridEntry[] entries = cell.m_entries;
                     int count = cell.m_count;
-                    if (_statsOn) { _wakeCandidates += count; }
 
                     for (int i = 0; i < count; i++) {
                         PieceState state = entries[i].m_state;
@@ -978,7 +730,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
                         if (ReferenceEquals(state, exclude)) { continue; }
 
                         SetDirty(state, true, strong);
-                        if (_statsOn) { _wakeWoken++; }
                     }
                 }
             }
@@ -996,6 +747,79 @@ namespace ValheimCommunityPatch.Patches.Performance {
             States.Remove(pieceId);
         }
 
+        // Vanilla takes a collider with no piece behind it for solid ground, so a base can stand on a tree or a rock.
+        [HarmonyPatch]
+        internal static class SupportDeathHook {
+            [HarmonyPrefix]
+            [HarmonyPatch(typeof(ZNetScene), nameof(ZNetScene.Destroy))]
+            private static void DestroyPrefix(GameObject go) => OnObjectDying(go);
+
+            [HarmonyPrefix]
+            [HarmonyPatch(typeof(ZNetScene), "OnZDODestroyed")]
+            private static void OnZDODestroyedPrefix(ZNetScene __instance, ZDO zdo) {
+                if (Registered.Count == 0 || !__instance.m_instances.TryGetValue(zdo, out ZNetView view)) { return; }
+
+                if (view != null) { OnObjectDying(view.gameObject); }
+            }
+
+            [HarmonyPrefix]
+            [HarmonyPatch(typeof(MineRock), "RPC_Hide")]
+            private static void HidePrefix(MineRock __instance, int index) => OnRockAreaDying(__instance.GetHitArea(index));
+
+            [HarmonyPrefix]
+            [HarmonyPatch(typeof(MineRock5), "RPC_SetAreaHealth")]
+            private static void SetAreaHealthPrefix(MineRock5 __instance, int index, float health) {
+                if (health <= 0f) { OnRockAreaDying(__instance.GetHitArea(index)?.m_collider); }
+            }
+        }
+
+        private static void OnObjectDying(GameObject dying) {
+            if (Registered.Count == 0 || ApiSwitch.Off || dying == null) { return; }
+            if (dying.TryGetComponent(out WearNTear _) || dying.TryGetComponent(out Rigidbody _)) { return; }
+
+            dying.GetComponentsInChildren(false, ColliderScratch);
+            bool any = false;
+            Bounds bounds = default;
+            foreach (Collider collider in ColliderScratch) {
+                if (!collider.enabled || collider.isTrigger || collider.attachedRigidbody != null
+                    || (WearNTear.s_rayMask & (1 << collider.gameObject.layer)) == 0) { continue; }
+
+                if (any) { bounds.Encapsulate(collider.bounds); }
+                else { bounds = collider.bounds; any = true; }
+            }
+
+            ColliderScratch.Clear();
+            if (any) { QueueSupportDeath(bounds); }
+        }
+
+        private static void OnRockAreaDying(Collider area) {
+            if (Registered.Count == 0 || ApiSwitch.Off) { return; }
+
+            // An area already mined out is inactive, and has no bounds.
+            if (area != null && area.gameObject.activeInHierarchy) { QueueSupportDeath(area.bounds); }
+        }
+
+        private static void QueueSupportDeath(Bounds bounds) {
+            _dyingFrame = Time.frameCount;
+            DyingSupports.Add(MakeBox(
+                bounds.min.x, bounds.min.z, bounds.max.x, bounds.max.z, bounds.min.y, bounds.max.y));
+        }
+
+        private static void ReleaseDyingSupports() {
+            if (DyingSupports.Count == 0 || Time.frameCount <= _dyingFrame) { return; }
+
+            PendingWakes.AddRange(DyingSupports);
+            DyingSupports.Clear();
+        }
+
+        private static WakeBox MakeBox(float minX, float minZ, float maxX, float maxZ, float minY, float maxY) =>
+            new WakeBox {
+                m_minX = minX, m_minZ = minZ, m_maxX = maxX, m_maxZ = maxZ,
+                m_minY = minY, m_maxY = maxY,
+                m_x0 = Mathf.FloorToInt(minX / CellSize), m_x1 = Mathf.FloorToInt(maxX / CellSize),
+                m_z0 = Mathf.FloorToInt(minZ / CellSize), m_z1 = Mathf.FloorToInt(maxZ / CellSize),
+            };
+
         private static void QueueDestroyWake(WearNTear piece, int pieceId) {
             float minX, minZ, maxX, maxZ, minY, maxY;
             if (Registered.TryGetValue(pieceId, out Envelope e)) {
@@ -1009,12 +833,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 minY = position.y - FallbackWakeRadius; maxY = position.y + FallbackWakeRadius;
             }
 
-            PendingWakes.Add(new WakeBox {
-                m_minX = minX, m_minZ = minZ, m_maxX = maxX, m_maxZ = maxZ,
-                m_minY = minY, m_maxY = maxY,
-                m_x0 = Mathf.FloorToInt(minX / CellSize), m_x1 = Mathf.FloorToInt(maxX / CellSize),
-                m_z0 = Mathf.FloorToInt(minZ / CellSize), m_z1 = Mathf.FloorToInt(maxZ / CellSize),
-            });
+            PendingWakes.Add(MakeBox(minX, minZ, maxX, maxZ, minY, maxY));
         }
 
         // Called every frame, even when the updater sleeps, and before both sleep decisions, so none is made on a
@@ -1054,7 +873,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 Cell cell = Grid[cellBoxes.Key];
                 List<int> boxes = cellBoxes.Value;
                 if (cell.m_clean == 0) {
-                    if (_statsOn) { _wakeCellsSkipped++; }
                     boxes.Clear();
                     WakeCellPool.Push(boxes);
                     continue;
@@ -1062,7 +880,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
                 GridEntry[] entries = cell.m_entries;
                 int count = cell.m_count;
-                if (_statsOn) { _wakeCandidates += count; }
 
                 for (int i = 0; i < count; i++) {
                     PieceState state = entries[i].m_state;
@@ -1078,7 +895,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
                         // Structural, so never deferrable.
                         SetDirty(state, true, true);
-                        if (_statsOn) { _wakeWoken++; }
                         break;
                     }
                 }
@@ -1099,41 +915,10 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 Grid.Clear();
                 Registered.Clear();
                 PendingWakes.Clear();
+                DyingSupports.Clear();
                 WakeCells.Clear();
                 WakeCellPool.Clear();
             }
         }
-
-        private static void LogVerifySummary(string kind) {
-            var reasons = new System.Text.StringBuilder();
-            for (int i = 1; i < SupportBlockCounts.Length; i++) {
-                if (SupportBlockCounts[i] == 0) { continue; }
-                if (reasons.Length > 0) { reasons.Append(", "); }
-                reasons.Append(SupportBlockNames[i]).Append(' ').Append(SupportBlockCounts[i]);
-            }
-
-            // Visits the wear sleep skipped never reach this check, so many of those beside few support skips is expected.
-            Logger.LogInfo(
-                $"Support sleep verify ({kind}): {_verifyEvaluated} visit(s) reached the support " +
-                $"check, would have skipped {_verifyWouldSkip}, {_verifyDivergences} " +
-                $"divergence(s). Blocked by: {(reasons.Length > 0 ? reasons.ToString() : "nothing")}. " +
-                $"The wear sleep skipped {_wearSkipped} visit(s) before this point.");
-        }
-
-        private static void LogWearVerifySummary(string kind) {
-            var reasons = new System.Text.StringBuilder();
-            for (int i = 1; i < WearBlockCounts.Length; i++) {
-                if (WearBlockCounts[i] == 0) { continue; }
-                if (reasons.Length > 0) { reasons.Append(", "); }
-                reasons.Append(WearBlockNames[i]).Append(' ').Append(WearBlockCounts[i]);
-            }
-
-            Logger.LogInfo(
-                $"Wear sleep verify ({kind}): {_wearVisits} visit(s) over {States.Count} " +
-                $"tracked piece(s), would have skipped {_wearWouldSkip}, " +
-                $"{_wearDivergences} divergence(s). " +
-                $"Blocked by: {(reasons.Length > 0 ? reasons.ToString() : "nothing")}.");
-        }
-
     }
 }

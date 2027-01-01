@@ -1,5 +1,35 @@
 # Changelog
 
+**0.55.0**
+```
+- Build piece snap points are no longer recalculated every single frame. (Thanks Krosshair)
+- Fixes portals ignoring a new name or removal made while the server was pairing them.
+- Fixes a world save failure when using reduced save allocations.
+- Repaired building rotations are now saved with the world instead of being repaired again on every load.
+- Fixes players with a missing bed waiting longer than needed to respawn.
+- Fixes worlds becoming unloadable when an error interrupts a save, its clean-up or its auto-backup.
+- Fixes a failed backup restore damaging the current world.
+- Fixes old worlds with duplicate objects still refusing to load.
+- Debug settings are no longer server synced, each client can turn logging on or off.
+- Fixes locations and dungeons missing pieces after an error while one was being placed.
+- Loading screens into new land now wait for the land to be generated.
+- Fixes a frame hitch when objects were destroyed while an area was unloading.
+- Hosts with VSync and a 30 FPS limit no longer generate new land slowly.
+- Fixes an error when leaving a world while a dungeon was still loading.
+- Fixes stray objects left in the world by modded fires and spawners in newly generated land.
+- Fixes terrain edits being lost when a zone's saved ground was loaded twice.
+- Fixes melted and shoveled snow coming back after logging out.
+- Fixes a flicker in the ground's shading after digging or raising it.
+- Fixes creatures and items falling through newly loaded ground.
+- Fixes food vanishing when it was put on a cooking station that had just changed owner.
+- Boss, skill and kill credit sent by other players is now checked before it is counted.
+- More fixes can now be switched on without restarting the game.
+- Fixes building pieces losing colors or effects set by other mods when batched.
+- Fixes Kall's summoning phase ending early while one of his Aspects was far away.
+- Fixes lights staying dim when being batched.
+- Removes the diagnostic settings
+```
+
 **0.54.0**
 ```
 - Fixes a rare error when signs, leviathans, meteorites and similar rocks are destroyed

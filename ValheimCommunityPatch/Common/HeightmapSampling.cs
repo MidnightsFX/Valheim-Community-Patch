@@ -26,6 +26,13 @@ namespace ValheimCommunityPatch {
             return hmap.m_heights.Count == stride * stride;
         }
 
+        /// <summary>Rebuilds every loaded zone's terrain, so a terrain setting changed in a world shows at once.</summary>
+        internal static void RebuildLoaded() {
+            foreach (Heightmap hmap in Heightmap.GetAllHeightmaps()) {
+                if (hmap != null && !hmap.IsDistantLod) { hmap.Poke(1); }
+            }
+        }
+
         /// <summary>Height of the collision surface at (position.x, position.z), world space.</summary>
         internal static bool TryGetHeight(Heightmap hmap, Vector3 position, out float height) {
             return Sample(hmap, hmap.transform.position, position, out height, out _, false);

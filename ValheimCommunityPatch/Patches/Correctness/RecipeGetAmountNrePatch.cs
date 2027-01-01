@@ -21,7 +21,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 "Fix Recipe Amount Crash",
                 true,
                 "Stops the crafting and upgrade panel breaking on a 'requires any one of these' recipe when you " +
-                "carry none of its ingredients; turning it on needs a game restart.");
+                "carry none of its ingredients.");
         }
 
         private static readonly FieldInfo QualityField = AccessTools.Field(typeof(ItemDrop.ItemData), nameof(ItemDrop.ItemData.m_quality));
@@ -35,8 +35,6 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(nameof(Recipe.GetAmount))]
         private static IEnumerable<CodeInstruction> GetAmountTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
-            if (Enabled == null || !Enabled.Value) { return instructions; }
-
             List<CodeInstruction> codes = PatchHelper.Copy(instructions);
 
             // The ItemData reference is already on the stack for the field load, so a static call
@@ -51,7 +49,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             }
 
             if (patched == 0) {
-                PatchHelper.LogStandDown("Recipe.GetAmount", "found no m_quality load to guard", original);
+                PatchHelper.LogStandDown("Recipe.GetAmount", "found no m_quality load to guard", original, fix: typeof(RecipeGetAmountNrePatch));
                 return instructions;
             }
 

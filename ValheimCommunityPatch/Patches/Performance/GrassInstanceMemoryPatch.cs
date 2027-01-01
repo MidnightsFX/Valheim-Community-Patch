@@ -66,7 +66,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
         [HarmonyPatch(MethodType.Constructor)]
         private static IEnumerable<CodeInstruction> ConstructorTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             if (InstancesField == null || InitialCapacityMethod == null) {
-                PatchHelper.WarnOnce("InstanceRenderer constructor: a member this fix needs could not be resolved, so it is inactive here.");
+                PatchHelper.WarnOnce("InstanceRenderer constructor: a member this fix needs could not be resolved, so it is inactive here.",
+                    typeof(GrassInstanceMemoryPatch));
                 return instructions;
             }
 
@@ -86,7 +87,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
             if (replaced != 1) {
                 PatchHelper.LogStandDown(
-                    "InstanceRenderer constructor", $"expected 1 instance array allocation, found {replaced}", original);
+                    "InstanceRenderer constructor", $"expected 1 instance array allocation, found {replaced}", original,
+                    fix: typeof(GrassInstanceMemoryPatch));
                 return instructions;
             }
 

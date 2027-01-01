@@ -143,15 +143,13 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static readonly MethodInfo ScopedGetIntMethod =
             AccessTools.Method(typeof(VisEquipmentRefreshPatch), nameof(ScopedGetInt));
 
+        // Last, so an int another mod's prefix writes first is in the table.
         [HarmonyPrefix]
         [HarmonyPatch("UpdateEquipmentVisuals")]
-        [HarmonyPriority(Priority.First)]
-        private static void EquipmentVisualsPrefix(VisEquipment __instance) {
-            _scopeZdo = null;
-            _scopeTable = null;
-
+        [HarmonyPriority(Priority.Last)]
+        private static void EquipmentVisualsPrefix(VisEquipment __instance, bool __runOriginal) {
             // Unscoped, the rewritten reads go straight to the ZDO as vanilla's do.
-            if (ApiSwitch.Off || !_readsRewritten) { return; }
+            if (!__runOriginal || ApiSwitch.Off || !_readsRewritten) { return; }
 
             if (__instance.m_nview == null) { return; }
 
@@ -163,6 +161,14 @@ namespace ValheimCommunityPatch.Patches.Performance {
             // A miss leaves the table null, which answers every read with its default exactly as
             // vanilla's ContainsKey miss does.
             ZDOExtraData.s_ints.TryGetValue(zdo.m_uid, out _scopeTable);
+        }
+
+        // The table goes back to a pool with its ZDO, so it is never held past the call.
+        [HarmonyFinalizer]
+        [HarmonyPatch("UpdateEquipmentVisuals")]
+        private static void EquipmentVisualsFinalizer() {
+            _scopeZdo = null;
+            _scopeTable = null;
         }
 
         // ZDO.GetInt(int, int) answered from the table the prefix found, or by vanilla for any

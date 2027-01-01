@@ -3,7 +3,6 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Threading;
-using BepInEx.Configuration;
 using HarmonyLib;
 using UnityEngine;
 using Stopwatch = System.Diagnostics.Stopwatch;
@@ -20,18 +19,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
         // Main-thread time per frame for filling finished patches. At least one is filled each frame.
         private const double ApplyBudgetMs = 1.0;
-
-        internal static ConfigEntry<bool> Verify;
-
-        internal static void BindConfig() {
-            Verify = ValConfig.BindServerConfig(
-                ValConfig.SectionDebug,
-                "Verify Grass Build Thread",
-                false,
-                "Diagnostic. Also builds every grass patch the game's way and logs any blade that differs " +
-                "from the background build; costs the main-thread work the fix saves.",
-                advanced: true);
-        }
 
         private static readonly FixSwitch ApiSwitch = FixRegistry.SwitchOf(typeof(GrassBuildThreadPatch));
 
@@ -105,7 +92,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static bool _decided;
         private static bool _engaged;
         private static bool _broken;
-        private static bool _bypass;
 
         // Main thread only.
         private static readonly List<GrassPatchJob> Pending = new List<GrassPatchJob>();
@@ -181,7 +167,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static bool GenerateVegPatchPrefix(ClutterSystem __instance, Vector2Int patchID, float size,
             ref object __result, bool __runOriginal) {
             if (!__runOriginal) { return false; }
-            if (_bypass || __instance.m_menuHack || !Engaged()) { return true; }
+            if (__instance.m_menuHack || !Engaged()) { return true; }
 
             Vector3 center = __instance.GetVegPatchCenter(patchID);
             float half = size / 2f;
@@ -207,9 +193,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
             // A map under the patch with no data yet: the game's build answers that the same way.
             if (!GatherTerrain(job, center, half)) { return true; }
-
-            // From the same terrain as the copies, so any difference is the worker's.
-            if (Verify != null && Verify.Value) { job.Reference = BuildTheGamesWay(__instance, patchID, size); }
 
             object patch = AllocatePatch(__instance);
             PatchCenter(patch) = center;
@@ -373,7 +356,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static void Fill(ClutterSystem clutter, GrassPatchJob job) {
             try {
                 if (job.Error != null) { throw new InvalidOperationException("the worker failed", job.Error); }
-                if (job.Reference != null) { CompareWithGame(job); }
 
                 List<GameObject> objects = PatchObjects(job.Patch);
                 Transform root = clutter.m_grassRoot.transform;
@@ -459,8 +441,11 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
         }
 
-        // A map's heights, biomes, ocean depths and paint all change only here, so its copy is
-        // dropped and made again the next time a patch needs it.
+        // Drops the copy, which is made again the next time a patch needs it. Also called by Fix Terrain Paint Seams,
+        // which paints a neighbor's border without any of the calls hooked below.
+        internal static void OnTerrainChanged(Heightmap hmap) => Terrain.Remove(hmap);
+
+        // A map's heights, biomes, ocean depths and paint otherwise change only here.
         [HarmonyPatch(typeof(Heightmap))]
         internal static class TerrainHooks {
             [HarmonyPrepare]
@@ -468,90 +453,15 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
             [HarmonyPostfix]
             [HarmonyPatch(nameof(Heightmap.Regenerate))]
-            private static void RegeneratePostfix(Heightmap __instance) => Terrain.Remove(__instance);
+            private static void RegeneratePostfix(Heightmap __instance) => OnTerrainChanged(__instance);
 
             [HarmonyPostfix]
             [HarmonyPatch("SetPaintMask")]
-            private static void SetPaintMaskPostfix(Heightmap __instance) => Terrain.Remove(__instance);
+            private static void SetPaintMaskPostfix(Heightmap __instance) => OnTerrainChanged(__instance);
 
             [HarmonyPostfix]
             [HarmonyPatch("OnDestroy")]
-            private static void OnDestroyPostfix(Heightmap __instance) => Terrain.Remove(__instance);
-        }
-
-        private static int _compared;
-        private static int _differed;
-        private static int _reported;
-        private static float _nextReport;
-
-        // Builds the patch the game's way and keeps only its blades, each grass object's in order.
-        private static List<Matrix4x4[]> BuildTheGamesWay(ClutterSystem clutter, Vector2Int patchId, float size) {
-            object reference;
-            _bypass = true;
-            try {
-                reference = GenerateVegPatchMethod.Invoke(clutter, new object[] { patchId, size });
-            } finally {
-                _bypass = false;
-            }
-
-            List<Matrix4x4[]> blades = new List<Matrix4x4[]>();
-            if (reference == null) { return blades; }
-
-            foreach (GameObject gameObject in PatchObjects(reference)) {
-                InstanceRenderer renderer = gameObject.GetComponent<InstanceRenderer>();
-                Matrix4x4[] copy = new Matrix4x4[renderer != null ? renderer.m_instanceCount : 0];
-                if (renderer != null) { Array.Copy(renderer.m_instances, copy, copy.Length); }
-                blades.Add(copy);
-
-                gameObject.SetActive(false);
-                UnityEngine.Object.Destroy(gameObject);
-            }
-
-            FreePatchMethod.Invoke(clutter, new[] { reference });
-            return blades;
-        }
-
-        private static void CompareWithGame(GrassPatchJob job) {
-            string difference = Difference(job.Reference, job);
-            _compared++;
-            if (difference != null) {
-                _differed++;
-                if (_reported < 20) {
-                    _reported++;
-                    Logger.LogWarning($"{FixName} verify: patch {job.PatchId} differs from the game's build: {difference}");
-                }
-            }
-
-            if (Time.realtimeSinceStartup >= _nextReport) {
-                _nextReport = Time.realtimeSinceStartup + 10f;
-                Logger.LogInfo($"{FixName} verify: {_compared} patches compared, {_differed} differed.");
-            }
-        }
-
-        private static string Difference(List<Matrix4x4[]> game, GrassPatchJob job) {
-            int k = 0;
-            for (int i = 0; i < job.Clutter.Length; i++) {
-                int count = job.Count[i];
-                if (count == 0) { continue; }
-
-                if (k >= game.Count) { return $"clutter {i} ({job.Clutter[i].Prefab.name}) is missing from the game's build"; }
-
-                Matrix4x4[] theirBlades = game[k++];
-                if (theirBlades.Length != count) {
-                    return $"clutter {i} ({job.Clutter[i].Prefab.name}): {theirBlades.Length} blades, {count} here";
-                }
-
-                for (int b = 0; b < count; b++) {
-                    Matrix4x4 mine = job.Matrices[job.Start[i] + b];
-                    Matrix4x4 theirs = theirBlades[b];
-                    if (!mine.Equals(theirs)) {
-                        Vector3 offset = (Vector3)mine.GetColumn(3) - (Vector3)theirs.GetColumn(3);
-                        return $"clutter {i} ({job.Clutter[i].Prefab.name}) blade {b}: placed {offset.magnitude:0.######} m apart";
-                    }
-                }
-            }
-
-            return k != game.Count ? $"the game's build has {game.Count - k} more grass types" : null;
+            private static void OnDestroyPostfix(Heightmap __instance) => OnTerrainChanged(__instance);
         }
     }
 }

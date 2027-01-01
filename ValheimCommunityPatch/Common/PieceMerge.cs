@@ -5,7 +5,6 @@ using System.Threading;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
-using Stopwatch = System.Diagnostics.Stopwatch;
 
 #pragma warning disable IDE0130
 namespace ValheimCommunityPatch {
@@ -113,11 +112,6 @@ namespace ValheimCommunityPatch {
         /// <summary>Pieces found to have a mesh that can't be read; the caller gives them back to the game.</summary>
         internal readonly List<PieceEntry> Unreadable = new List<PieceEntry>();
 
-        internal int Cells => _cells.Count;
-        internal int MeshCount;
-        internal long VertexCount;
-        internal int BuildsDone;
-        internal double WorstApplyMs;
 
         internal PieceMerge(float cellSize) {
             _cellSize = cellSize;
@@ -230,11 +224,7 @@ namespace ValheimCommunityPatch {
                     Touch(b.Cell);
                     continue;
                 }
-                bool finished = Apply(b, left);
-                if (finished) {
-                    _building.RemoveAt(i--);
-                    BuildsDone++;
-                }
+                if (Apply(b, left)) { _building.RemoveAt(i--); }
                 if (!left()) { return; }
             }
 
@@ -362,10 +352,8 @@ namespace ValheimCommunityPatch {
             }
 
             while (b.Applied < b.Chunks.Count) {
-                long t = Stopwatch.GetTimestamp();
                 b.Meshes.Add(MakeMesh(b, b.Chunks[b.Applied]));
                 b.Applied++;
-                WorstApplyMs = Math.Max(WorstApplyMs, (Stopwatch.GetTimestamp() - t) * 1000.0 / Stopwatch.Frequency);
                 if (b.Applied < b.Chunks.Count && !left()) { return false; }
             }
 
@@ -397,13 +385,15 @@ namespace ValheimCommunityPatch {
             PieceGroupMesh gm = new PieceGroupMesh { Mesh = mesh, Orig = c.Indices, Cur = (ushort[])c.Indices.Clone() };
             if (_gpuIndex != false) {
                 try {
-                    mesh.UploadMeshData(true);
+                    // The CPU copy goes only once the buffer is in hand: without either, the mesh could not be changed.
+                    mesh.UploadMeshData(false);
                     gm.Index = mesh.GetIndexBuffer();
+                    mesh.UploadMeshData(true);
                     _gpuIndex = true;
                 } catch (Exception e) {
-                    // Keeps the mesh's CPU copy, and with it the slower index upload through the Mesh API.
                     if (_gpuIndex == null) { Logger.LogDebug($"Fix Building Renderer Overhead: writing index buffers directly failed ({e.Message}); using the Mesh API."); }
                     _gpuIndex = false;
+                    gm.Index?.Dispose();
                     gm.Index = null;
                 }
             }
@@ -429,8 +419,6 @@ namespace ValheimCommunityPatch {
             }
             if (c.Key.Class == 0) { b.Near.Add(mr); } else if (c.Key.Class == 1) { b.Far.Add(mr); }
 
-            MeshCount++;
-            VertexCount += c.VertexCount;
             return gm;
         }
 
@@ -496,11 +484,7 @@ namespace ValheimCommunityPatch {
         private void Release(PieceGroupMesh gm) {
             gm.Index?.Dispose();
             gm.Index = null;
-            if (gm.Mesh != null) {
-                MeshCount--;
-                VertexCount -= gm.Mesh.vertexCount;
-                Object.Destroy(gm.Mesh);
-            }
+            if (gm.Mesh != null) { Object.Destroy(gm.Mesh); }
             gm.Mesh = null;
         }
 

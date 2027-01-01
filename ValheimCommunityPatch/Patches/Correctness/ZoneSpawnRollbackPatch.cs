@@ -1,14 +1,15 @@
 using System;
 using System.Collections.Generic;
 using HarmonyLib;
+using SoftReferenceableAssets;
 using UnityEngine;
 
 namespace ValheimCommunityPatch.Patches.Correctness {
     // An error part-way through ZoneSystem.SpawnZone leaves the zone ungenerated, so each retry adds its objects again.
-    // Prefixes SpawnZone to note what it creates, and finalizes it to remove that and the location's mark when it throws.
+    // Notes what SpawnZone creates and how a location or room prefab was set, and undoes both in finalizers when one throws.
     // A failed zone is generated again cleanly, and after three failures in a row it is retried once a minute.
     // Provenance: FiresFixes (incompletionists), ZoneSpawnTransaction.
-    [PatchSide(Side.Server)]
+    [PatchSide(Side.Both)]
     [ModDisableable]
     [HarmonyPatch(typeof(ZoneSystem))]
     internal static class ZoneSpawnRollbackPatch {
@@ -20,8 +21,9 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 ValConfig.SectionCorrectness,
                 "Fix Failed Zone Generation",
                 true,
-                "When an error, usually another mod's, stops a new area generating, removes what it had placed so " +
-                "the retry does not add another copy of every tree, rock and building to the world.");
+                "When an error, usually another mod's, stops a new area, location or dungeon room being placed, " +
+                "removes what a new area had placed so the retry does not add a second copy of everything, and stops " +
+                "later copies of that location or room missing pieces.");
         }
 
         private const int FailuresBeforeBackoff = 3;
@@ -159,6 +161,154 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             [HarmonyPostfix]
             private static void Postfix(ZDO __result) {
                 if (_depth > 0 && __result != null) { Created.Add(__result); }
+            }
+        }
+
+        // SpawnLocation keeps a background dungeon for cleanup only once Generate has returned, so one that throws would
+        // stay in the scene with its rooms.
+        [HarmonyPatch(typeof(DungeonGenerator), nameof(DungeonGenerator.Generate), typeof(int), typeof(ZoneSystem.SpawnMode))]
+        internal static class GenerateHook {
+            [HarmonyFinalizer]
+            private static void Finalizer(DungeonGenerator __instance, ZoneSystem.SpawnMode mode, Exception __exception) {
+                if (__exception == null || mode != ZoneSystem.SpawnMode.Ghost || _depth == 0) { return; }
+
+                UnityEngine.Object.Destroy(__instance.gameObject);
+            }
+        }
+
+        // SpawnLocation and PlaceRoom switch objects of the shared prefab off and move a custom interior, and set them
+        // back only at the end. After an error, every later copy would be missing those objects. The references both
+        // leave held stay so: a leaked one costs memory, one released twice crashes the game.
+        [HarmonyPatch]
+        internal static class PrefabHooks {
+            [HarmonyPrefix]
+            [HarmonyPriority(Priority.First)]
+            [HarmonyPatch(typeof(ZoneSystem), "SpawnLocation")]
+            private static void SpawnLocationPrefix(ZoneSystem.ZoneLocation location, out PrefabState __state) =>
+                __state = PrefabState.Of(location.m_prefab);
+
+            [HarmonyFinalizer]
+            [HarmonyPatch(typeof(ZoneSystem), "SpawnLocation")]
+            private static void SpawnLocationFinalizer(PrefabState __state, Exception __exception) => __state?.Finish(__exception);
+
+            [HarmonyPrefix]
+            [HarmonyPriority(Priority.First)]
+            [HarmonyPatch(typeof(DungeonGenerator), "PlaceRoom",
+                typeof(DungeonDB.RoomData), typeof(Vector3), typeof(Quaternion), typeof(RoomConnection), typeof(ZoneSystem.SpawnMode))]
+            private static void PlaceRoomPrefix(DungeonDB.RoomData roomData, out PrefabState __state) =>
+                __state = PrefabState.Of(roomData.m_prefab);
+
+            [HarmonyFinalizer]
+            [HarmonyPatch(typeof(DungeonGenerator), "PlaceRoom",
+                typeof(DungeonDB.RoomData), typeof(Vector3), typeof(Quaternion), typeof(RoomConnection), typeof(ZoneSystem.SpawnMode))]
+            private static void PlaceRoomFinalizer(PrefabState __state, Exception __exception) => __state?.Finish(__exception);
+        }
+
+        private sealed class PrefabState {
+            // What a placement can change in a prefab. Finding it walks the whole prefab, a tenth of the time a Charred
+            // Fortress takes to place, so it is done once for as long as the prefab stays loaded.
+            private sealed class Parts {
+                internal readonly List<GameObject> Switched = new List<GameObject>();
+                internal readonly List<Transform> Moved = new List<Transform>();
+
+                internal Parts(GameObject asset) {
+                    HashSet<GameObject> switched = new HashSet<GameObject>();
+                    foreach (ZNetView view in asset.GetComponentsInChildren<ZNetView>(true)) { switched.Add(view.gameObject); }
+                    foreach (RandomSpawn spawn in asset.GetComponentsInChildren<RandomSpawn>(true)) {
+                        switched.Add(spawn.gameObject);
+                        switched.Add(spawn.m_OffObject);
+                    }
+                    foreach (RandomObject choice in asset.GetComponentsInChildren<RandomObject>(true)) {
+                        switched.Add(choice.gameObject);
+                        if (choice.m_objects == null) { continue; }
+
+                        foreach (RandomObject.ObjectEntry entry in choice.m_objects) { switched.Add(entry?.m_object); }
+                    }
+                    foreach (GameObject part in switched) {
+                        if (part != null) { Switched.Add(part); }
+                    }
+
+                    Moved.Add(asset.transform);
+                    Location location = asset.GetComponent<Location>();
+                    if (location == null) { return; }
+
+                    if (location.m_interiorTransform != null) { Moved.Add(location.m_interiorTransform); }
+                    if (location.m_generator != null) { Moved.Add(location.m_generator.transform); }
+                }
+            }
+
+            private static readonly Dictionary<GameObject, Parts> Known = new Dictionary<GameObject, Parts>();
+            private static readonly List<GameObject> Unloaded = new List<GameObject>();
+
+            // Reused, as a dungeon places hundreds of rooms; a location's own state is still open around its rooms'.
+            private static readonly Stack<PrefabState> Spare = new Stack<PrefabState>();
+
+            private string _name;
+            private Parts _parts;
+            private readonly List<bool> _on = new List<bool>();
+            private readonly List<Pose> _poses = new List<Pose>();
+
+            /// <summary>Null when there is nothing to keep: the fix is off, or the prefab is not loaded yet.</summary>
+            internal static PrefabState Of(SoftReference<GameObject> prefab) {
+                if (Enabled == null || !Enabled.Value || !prefab.IsLoaded) { return null; }
+
+                GameObject asset = prefab.Asset;
+                if (asset == null) { return null; }
+
+                PrefabState state = Spare.Count > 0 ? Spare.Pop() : new PrefabState();
+                state.Record(asset);
+                return state;
+            }
+
+            private static Parts PartsOf(GameObject asset) {
+                if (Known.TryGetValue(asset, out Parts parts)) { return parts; }
+
+                foreach (GameObject known in Known.Keys) {
+                    if (known == null) { Unloaded.Add(known); }
+                }
+                foreach (GameObject unloaded in Unloaded) { Known.Remove(unloaded); }
+                Unloaded.Clear();
+
+                return Known[asset] = new Parts(asset);
+            }
+
+            private void Record(GameObject asset) {
+                _name = asset.name;
+                _parts = PartsOf(asset);
+                foreach (GameObject part in _parts.Switched) { _on.Add(part != null && part.activeSelf); }
+                foreach (Transform part in _parts.Moved) {
+                    _poses.Add(part != null ? new Pose(part.localPosition, part.localRotation) : default);
+                }
+            }
+
+            internal void Finish(Exception error) {
+                if (error != null) { Restore(); }
+
+                _parts = null;
+                _on.Clear();
+                _poses.Clear();
+                Spare.Push(this);
+            }
+
+            private void Restore() {
+                int changed = 0;
+                for (int i = 0; i < _on.Count; i++) {
+                    GameObject part = _parts.Switched[i];
+                    if (part == null || part.activeSelf == _on[i]) { continue; }
+
+                    part.SetActive(_on[i]);
+                    changed++;
+                }
+
+                for (int i = 0; i < _poses.Count; i++) {
+                    Transform part = _parts.Moved[i];
+                    if (part == null) { continue; }
+
+                    part.localPosition = _poses[i].position;
+                    part.localRotation = _poses[i].rotation;
+                }
+
+                Logger.LogDebug($"Placing {_name} failed; switched {changed} object(s) of its prefab back.");
             }
         }
     }

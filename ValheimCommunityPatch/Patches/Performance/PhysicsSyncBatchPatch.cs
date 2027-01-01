@@ -31,7 +31,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 AccessTools.DeclaredMethod(typeof(PhysicsSyncBatchPatch), nameof(SyncTransforms)),
                 "ZSyncTransform.SyncPosition",
                 expected: 2,
-                original);
+                patched: original,
+                fix: typeof(PhysicsSyncBatchPatch));
 
         // No update in the loop asks the physics scene about another object, so one sync after the loop
         // gives the scripts that follow it, creature ground checks among them, the scene vanilla gave them.

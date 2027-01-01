@@ -55,7 +55,7 @@ namespace ValheimCommunityPatch {
             return missing;
         }
 
-        private static IEnumerable<Patch> Mine(HarmonyLib.Patches info) =>
+        internal static IEnumerable<Patch> Mine(HarmonyLib.Patches info) =>
             info.Prefixes.Concat(info.Postfixes).Concat(info.Transpilers).Concat(info.Finalizers)
                 .Where(p => p.owner == ValheimCommunityPatch.PluginGUID && p.PatchMethod != null);
 

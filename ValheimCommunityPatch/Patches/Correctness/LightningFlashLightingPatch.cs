@@ -46,6 +46,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         internal static void Reset() {
             _flashEndsAt = -1f;
             _rerenderAfterFlash = false;
+            FlashLength.Clear();
         }
 
         [HarmonyPostfix]

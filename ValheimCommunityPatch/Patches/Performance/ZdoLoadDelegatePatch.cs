@@ -35,7 +35,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         [HarmonyPatch(nameof(ZDO.Load))]
         private static IEnumerable<CodeInstruction> LoadTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             if (ReadFromDiskDefinition == null) {
-                PatchHelper.WarnOnce($"{Site}: ZDODataHelper.ReadFromDisk was not found, so this fix is inactive.");
+                PatchHelper.WarnOnce($"{Site}: ZDODataHelper.ReadFromDisk was not found, so this fix is inactive.", typeof(ZdoLoadDelegatePatch));
                 return instructions;
             }
 
@@ -49,8 +49,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 }
                 if (!Readers.TryGetValue(called.GetGenericArguments()[0], out MethodInfo reader) || reader == null) { continue; }
 
-                // The two delegate arguments come right before the call: the package's ReadX bound to the
-                // package, then the static ZDOExtraData.Add. Taking them out leaves the reader's own five.
+                // The two delegate arguments come right before the call.
                 int start = i - 6;
                 if (start < 0 || !BuildsDelegates(codes, start)) { continue; }
 
@@ -62,7 +61,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
 
             if (replaced != ExpectedReads) {
-                PatchHelper.LogStandDown(Site, $"expected {ExpectedReads} data reads with their delegates, found {replaced}", original);
+                PatchHelper.LogStandDown(Site, $"expected {ExpectedReads} data reads with their delegates, found {replaced}", original,
+                    fix: typeof(ZdoLoadDelegatePatch));
                 return instructions;
             }
 

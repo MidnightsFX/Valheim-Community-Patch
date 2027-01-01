@@ -72,7 +72,7 @@ namespace ValheimCommunityPatch.Patches.Terrain {
 
         /// <summary>
         /// Adds to <paramref name="saved"/> the compiler ZDOs this peer knows for the heightmap's zone, spawned or not;
-        /// with <paramref name="saved"/> null, stops at the first. True when there is one.
+        /// with <paramref name="saved"/> null, stops at the first that holds any edits. True when there is one.
         /// </summary>
         internal static bool FindSavedCompilers(Heightmap hmap, List<ZDO> saved) {
             if (hmap.m_terrainCompilerPrefab == null || ZDOMan.instance == null) { return false; }
@@ -92,7 +92,11 @@ namespace ValheimCommunityPatch.Patches.Terrain {
             bool any = false;
             foreach (ZDO zdo in bySector[index]) {
                 if (zdo == null || zdo.GetPrefab() != s_compilerHash || ZoneSystem.GetZone(zdo.GetPosition()) != zone) { continue; }
-                if (saved == null) { return true; }
+                if (saved == null) {
+                    if (zdo.GetByteArray(ZDOVars.s_TCData) != null) { return true; }
+                    continue;
+                }
+
                 saved.Add(zdo);
                 any = true;
             }
@@ -118,6 +122,7 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                 if (!FindSavedCompilers(__instance, Saved)) { return; }
                 Vector2s zone = ZoneSystem.GetZone(center);
 
+                TerrainComp recovered = null;
                 foreach (ZDO zdo in Saved) {
                     ZNetView view = ZNetScene.instance.FindInstance(zdo);
                     if (view == null) {
@@ -125,10 +130,13 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                         Logger.LogDebug($"Spawned the saved terrain compiler of zone {zone.x},{zone.y} early for an edit that reached it first.");
                     } else if (view.TryGetComponent(out TerrainComp stuck) && !stuck.m_initialized) {
                         // Spawned before its heightmap; Fix Terrain Compiler Init Race brings it back.
-                        TerrainCompNullHmapPatch.Recover(stuck);
+                        if (TerrainCompNullHmapPatch.Recover(stuck)) { recovered = stuck; }
                     }
                 }
                 Saved.Clear();
+
+                // After the loop, which would otherwise spawn a duplicate again as soon as it was removed.
+                if (recovered != null) { recovered.TryCleanInvalidTCs(); }
 
                 // With several saved for the zone, the edit goes to the most edited, the one the cleanup keeps.
                 List<TerrainComp> found = TerrainComp.FindAllTerrainCompilers(center);

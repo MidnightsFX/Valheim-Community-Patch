@@ -13,18 +13,9 @@ namespace ValheimCommunityPatch.Patches.Performance {
     [ModDisableable]
     [HarmonyPatch(typeof(ZNetScene))]
     internal static class ZoneDiffRemovalPatch {
-        internal static ConfigEntry<bool> Verify;
         internal static ConfigEntry<int> FrameBudget;
 
         internal static void BindConfig() {
-            Verify = ValConfig.BindServerConfig(
-                ValConfig.SectionDebug,
-                "Verify Unload Discovery",
-                false,
-                "Diagnostic. Computes every unload pass from both the zone index and the game's full walk, " +
-                "acts on the game's result and logs any disagreement; costs the walk this fix saves.",
-                advanced: true);
-
             FrameBudget = ValConfig.BindServerConfig(
                 ValConfig.SectionPerformance,
                 "Object Unload Frame Budget",
@@ -38,15 +29,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
         }
 
         private static readonly List<ZNetView> Removed = new List<ZNetView>();
-        private static readonly HashSet<ZNetView> VerifyIndexSet = new HashSet<ZNetView>();
-
-        private const int VerifyReportInterval = 900;
-        private static bool _verifyActive;
-        private static long _verifyPasses;
-        private static long _verifyOurRemovals;
-        private static long _verifyDivergences;
-        private static long _verifyEditedPasses;
-        private static int _passesSinceReport;
+        private static readonly List<ZNetView> Detached = new List<ZNetView>();
+        private static readonly List<ZDO> Orphans = new List<ZDO>();
 
         // List<T>'s private mutation counter: every Add, Insert, Remove, Clear, Sort or indexer
         // write bumps it, so an unchanged counter means an unchanged list.
@@ -137,19 +121,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
             if (!__runOriginal) { return false; }
             if (!Engaged) { return true; }
 
-            bool verify = Verify != null && Verify.Value;
-            if (_verifyActive && !verify) {
-                _verifyActive = false;
-                LogVerifySummary("final");
-                _verifyPasses = 0;
-                _verifyOurRemovals = 0;
-                _verifyDivergences = 0;
-                _verifyEditedPasses = 0;
-                _passesSinceReport = 0;
-            }
-
             bool asFilled = ListsAsFilled(__instance, currentNearObjects, currentDistantObjects);
-            if (!asFilled) { NoteEditedLists(verify); }
+            if (!asFilled) { NoteEditedLists(); }
 
             // The pacing and NRE prefixes have stood down, so a pass the index cannot answer is
             // still finished here.
@@ -163,21 +136,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
             Vector2s center = ZoneSystem.GetZone(ZNet.instance.GetReferencePosition());
             SimulationDistance simulationDistance = ZNet.instance.GetSyncedSimulationDistance();
-            int near = simulationDistance.NearSimulationDistance;
-            int full = simulationDistance.TotalSimulationDistance;
-            bool classic = simulationDistance.IsClassic;
-
-            // ZDOMan.FindSectorObjects gates each ring zone on ZoneSystem.ZonesWithinRadius, which
-            // is a disc, not a box - except on the classic distance, whose loops take the whole
-            // square. That test compares world distance against (radius + 0.5 or 0.8) zone sizes,
-            // and ZoneSystem.GetZonePos lays zone centers on a 64 m grid, so it reduces exactly to
-            // a comparison of zone deltas against these radii. The scale factor is 1 in vanilla
-            // and keeps the reduction exact if anything ever changes the zone size.
-            float zoneScale = ZoneSystem.instance.m_zoneSize / 64f;
-            float nearRadius = (near + 0.5f) * zoneScale;
-            float fullRadius = (full + 0.8f) * zoneScale;
-            float nearRadiusSq = nearRadius * nearRadius;
-            float fullRadiusSq = fullRadius * fullRadius;
+            StreamedArea area = new StreamedArea(center, simulationDistance, ZoneSystem.instance.m_zoneSize);
 
             Removed.Clear();
 
@@ -191,43 +150,23 @@ namespace ValheimCommunityPatch.Patches.Performance {
             foreach (KeyValuePair<Vector2s, List<ZNetView>> pair in SectorInstanceIndexPatch.ByZone) {
                 if (pair.Key == aliasedZone) { continue; }
 
-                int dx = pair.Key.x - center.x;
-                int dy = pair.Key.y - center.y;
-                if (dx < 0) { dx = -dx; }
-                if (dy < 0) { dy = -dy; }
-
-                int ring = dx > dy ? dx : dy;
-                int distanceSq = dx * dx + dy * dy;
-
-                if (classic ? ring <= near : distanceSq < nearRadiusSq) { continue; }
+                StreamBand band = area.BandOf(pair.Key);
+                if (band == StreamBand.Near) { continue; }
 
                 List<ZNetView> zone = pair.Value;
-                if (classic ? ring > full : distanceSq >= fullRadiusSq) {
-                    Removed.AddRange(zone);
-                    continue;
-                }
-
-                // The distant band keeps only Distant-flagged ZDOs.
                 for (int i = 0; i < zone.Count; i++) {
                     ZNetView view = zone[i];
-                    if (view.m_zdo == null || !view.m_zdo.Distant) { Removed.Add(view); }
+                    if (view.m_zdo == null) {
+                        Detached.Add(view);
+                    } else if (band == StreamBand.Outside || !view.m_zdo.Distant) {
+                        Removed.Add(view);
+                    }
                 }
             }
 
-            if (TeardownHooks.StatsOn) {
-                if (Removed.Count >= StormReportThreshold) {
-                    ReportStorm(__instance, center, near, full, Removed.Count);
-                }
+            if (Detached.Count > 0) { DropDetached(__instance); }
 
-                _lastCenter = center;
-                _haveLastCenter = true;
-            }
-
-            if (verify) {
-                VerifyPass(__instance, currentNearObjects, currentDistantObjects);
-            } else {
-                Execute(__instance, currentNearObjects, currentDistantObjects);
-            }
+            Execute(__instance, currentNearObjects, currentDistantObjects);
 
             return false;
         }
@@ -262,12 +201,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
         // Once per session, with the mods hooking the object pass, so the cost of passes that fall
         // back to vanilla's discovery can be traced to whoever edits the lists.
-        private static void NoteEditedLists(bool verify) {
-            if (verify) {
-                _verifyActive = true;
-                _verifyEditedPasses++;
-            }
-
+        private static void NoteEditedLists() {
             if (_loggedEditedLists) { return; }
             _loggedEditedLists = true;
 
@@ -302,29 +236,27 @@ namespace ValheimCommunityPatch.Patches.Performance {
             return owners.Count > 0 ? string.Join(", ", owners) : "none found";
         }
 
-        // Reported only while the destroy-storm instrument is on: a pass this large is the
-        // loaded set leaving the ring at once, and these fields say what moved it.
-        private const int StormReportThreshold = 500;
-        private static Vector2s _lastCenter;
-        private static bool _haveLastCenter;
+        // Views without a ZDO. Nearly always one the game destroyed earlier this frame, which is out of the scene
+        // and only waiting for the engine. One whose ZDO was taken away while the scene still lists it would make
+        // vanilla's walk throw on every pass, so its entry goes and the object with it, as in GuardedSweep.
+        private static void DropDetached(ZNetScene scene) {
+            for (int i = 0; i < Detached.Count; i++) { SectorInstanceIndexPatch.Unindex(Detached[i]); }
+            Detached.Clear();
 
-        private static void ReportStorm(ZNetScene scene, Vector2s center, int near, int full, int count) {
-            int moved = -1;
-            if (_haveLastCenter) {
-                int dx = center.x - _lastCenter.x;
-                int dy = center.y - _lastCenter.y;
-                if (dx < 0) { dx = -dx; }
-                if (dy < 0) { dy = -dy; }
-                moved = dx > dy ? dx : dy;
+            foreach (KeyValuePair<ZDO, ZNetView> instance in scene.m_instances) {
+                if (!ReferenceEquals(instance.Value, null) && instance.Value.m_zdo == null) { Orphans.Add(instance.Key); }
             }
 
-            Logger.LogInfo(
-                $"Destroy storm: unload pass discovered {count} object(s) at once. " +
-                $"Ring center zone ({center.x},{center.y}), moved {moved} zone(s) since the last " +
-                $"pass; near ring {near}, full ring {full}; " +
-                $"{SectorInstanceIndexPatch.ByZone.Count} zone(s) hold instances, " +
-                $"{scene.m_instances.Count} instance(s) loaded; " +
-                $"loading screen: {RunMode.InLoadingScreen()}.");
+            if (Orphans.Count == 0) { return; }
+
+            for (int i = 0; i < Orphans.Count; i++) {
+                ZNetView view = scene.m_instances[Orphans[i]];
+                Correctness.DeadInstancePatch.Unregister(scene, Orphans[i]);
+                if (view != null) { UnityEngine.Object.Destroy(view.gameObject); }
+            }
+
+            Logger.LogDebug($"Unload discovery: dropped {Orphans.Count} scene entries whose object had lost its ZDO.");
+            Orphans.Clear();
         }
 
         // The index also holds views another mod took out of the scene. Vanilla no longer unloads those, and
@@ -346,10 +278,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
         // RemoveObjectsNrePatch's guarded earmark sweep.
         private static void Execute(
             ZNetScene scene, List<ZDO> currentNearObjects, List<ZDO> currentDistantObjects) {
-            bool timed = TeardownHooks.StatsOn;
-            long startTicks = timed ? System.Diagnostics.Stopwatch.GetTimestamp() : 0L;
-            int backlog = Removed.Count;
-
             // Unity destroys objects in one burst at the end of the frame, so a mass unload freezes however
             // fast this loop is. The rest is rediscovered from the index next pass at no cost.
             int budget = FrameBudget != null ? FrameBudget.Value : 0;
@@ -366,10 +294,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             try {
                 for (int i = 0; i < Removed.Count && unloaded < budget; i++) {
                     ZNetView view = Removed[i];
-                    if (DropIfLeftScene(scene, view)) {
-                        backlog--;
-                        continue;
-                    }
+                    if (DropIfLeftScene(scene, view)) { continue; }
 
                     ZDO zdo = view.m_zdo;
                     view.ResetZDO();
@@ -401,12 +326,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
                 Correctness.RemoveObjectsNrePatch.GuardedSweep(scene, earmark);
             }
-
-            if (timed) {
-                double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - startTicks)
-                            * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-                TeardownHooks.NoteUnloadPass(unloaded, backlog, ms);
-            }
         }
 
         // Vanilla's discovery (earmark + full walk) into Removed. An orphaned instance makes the walk
@@ -432,51 +351,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
 
             return true;
-        }
-
-        // Vanilla's discovery as ground truth: compare, report, act on it.
-        private static void VerifyPass(
-            ZNetScene scene, List<ZDO> currentNearObjects, List<ZDO> currentDistantObjects) {
-            _verifyActive = true;
-            _verifyPasses++;
-
-            VerifyIndexSet.Clear();
-            for (int i = 0; i < Removed.Count; i++) {
-                if (!DropIfLeftScene(scene, Removed[i])) { VerifyIndexSet.Add(Removed[i]); }
-            }
-            _verifyOurRemovals += VerifyIndexSet.Count;
-
-            if (DiscoverAsVanilla(scene, currentNearObjects, currentDistantObjects)) {
-                int missing = 0;
-                for (int i = 0; i < Removed.Count; i++) {
-                    if (!VerifyIndexSet.Contains(Removed[i])) { missing++; }
-                }
-
-                int extra = VerifyIndexSet.Count - (Removed.Count - missing);
-                if (missing > 0 || extra > 0) {
-                    _verifyDivergences++;
-                    Logger.LogError(
-                        $"Unload discovery verify: DIVERGED - index found {VerifyIndexSet.Count} " +
-                        $"removal(s), vanilla found {Removed.Count} ({missing} missed by " +
-                        $"the index, {extra} extra). Vanilla's set was used. Please report this - " +
-                        "leave 'Verify Unload Discovery' on until it is understood, since verify " +
-                        "mode acts on vanilla's set.");
-                }
-
-                Execute(scene, currentNearObjects, currentDistantObjects);
-            }
-
-            if (++_passesSinceReport >= VerifyReportInterval) {
-                _passesSinceReport = 0;
-                LogVerifySummary("periodic");
-            }
-        }
-
-        private static void LogVerifySummary(string kind) {
-            Logger.LogInfo(
-                $"Unload discovery verify ({kind}): {_verifyPasses} pass(es), " +
-                $"{_verifyOurRemovals} index removal(s), {_verifyDivergences} divergence(s), " +
-                $"{_verifyEditedPasses} pass(es) not compared because another mod changed the lists.");
         }
     }
 }

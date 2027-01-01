@@ -153,7 +153,8 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyPatch(typeof(Character), nameof(Character.RPC_Damage))]
         private static void SpotDeathBlast(Character __instance, HitData hit, bool __runOriginal, out bool __state) {
             __state = __runOriginal && _phaseTwo != 0 && Enabled.Value && hit != null && !hit.HaveAttacker() &&
-                      hit.m_damage.m_nonPlayer > 0f && IsPrefab(__instance, _phaseTwo) && __instance.m_nview.IsOwner();
+                      hit.m_damage.m_nonPlayer > 0f && IsPrefab(__instance, _phaseTwo) && __instance.m_nview.IsOwner() &&
+                      __instance.GetHealth() > 0f;
         }
 
         // The game's own hit has landed first, so its damage number and effects stay; this only lowers
@@ -196,6 +197,36 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         private static readonly List<Character> Owned = new List<Character>();
         private static readonly List<Character> Gone = new List<Character>();
 
+        // Far enough for an Aspect that fell or was led out of the loaded area, near enough to leave out another fight's.
+        private const float UnloadedAspectRange = 320f;
+
+        private static bool HasUnloadedAspect(Vector3 center) {
+            Vector3 reach = new Vector3(UnloadedAspectRange, 0f, UnloadedAspectRange);
+            Vector2s low = ZoneSystem.GetZone(center - reach);
+            Vector2s high = ZoneSystem.GetZone(center + reach);
+            for (int y = low.y; y <= high.y; y++) {
+                for (int x = low.x; x <= high.x; x++) {
+                    List<ZDO> zdos = ZDOMan.instance.m_objectsBySector[ZoneSystem.SectorToIndex(x, y).Sector];
+                    if (zdos == null) { continue; }
+
+                    foreach (ZDO zdo in zdos) {
+                        // A creature that has never been hurt has no saved health.
+                        if (Aspects.Contains(zdo.GetPrefab()) && zdo.GetFloat(ZDOVars.s_health, 1f) > 0f &&
+                            Utils.DistanceXZ(zdo.GetPosition(), center) <= UnloadedAspectRange) {
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        internal static void OnWorldClosed() {
+            QuietSince.Clear();
+            Owned.Clear();
+        }
+
         [HarmonyPostfix]
         [HarmonyPatch(typeof(ZDOMan), nameof(ZDOMan.Update))]
         private static void RescueStuckPhase() {
@@ -227,6 +258,10 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                     continue;
                 }
                 if (now - since < RescueAfterSeconds) { continue; }
+                if (HasUnloadedAspect(king.transform.position)) {
+                    QuietSince[king] = now;
+                    continue;
+                }
 
                 int kills = king.m_nview.GetZDO().GetInt(KillsKey);
                 Logger.LogInfo($"{FixName}: Kall's summoning phase had no Aspect left for {RescueAfterSeconds:0} s, with {kills} of " +

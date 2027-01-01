@@ -21,7 +21,9 @@ namespace ValheimCommunityPatch {
         /// method, including on the way out of the game, so a stand-down is reached again and again in
         /// a session while only the first time is news.
         /// </remarks>
-        internal static void WarnOnce(string message) {
+        /// <param name="fix">As for <see cref="LogStandDown"/>.</param>
+        internal static void WarnOnce(string message, Type fix = null) {
+            if (fix != null) { FixRegistry.MarkStoodDown(fix); }
             if (Logged.Add(message)) { Logger.LogWarning(message); }
         }
 
@@ -36,7 +38,13 @@ namespace ValheimCommunityPatch {
         /// <param name="finding">What the rewrite found, such as "expected 1 call(s) to X, found 0".</param>
         /// <param name="patched">The transpiler's <c>MethodBase original</c>, so the other mod can be named.</param>
         /// <param name="outcome">What is left undone, where that is less than the whole fix.</param>
-        internal static void LogStandDown(string site, string finding, MethodBase patched, string outcome = null) {
+        /// <param name="fix">
+        /// The fix's patch class when it does nothing without this rewrite, so the mod API reports it as stood
+        /// down. Left out where the fix's other hooks still work.
+        /// </param>
+        internal static void LogStandDown(string site, string finding, MethodBase patched, string outcome = null, Type fix = null) {
+            if (fix != null) { FixRegistry.MarkStoodDown(fix); }
+
             string owners = OtherTranspilers(patched);
             if (owners == null) {
                 WarnOnce($"{site}: {finding}, so {outcome ?? "this fix is inactive here"}. Another mod has most " +
@@ -96,11 +104,12 @@ namespace ValheimCommunityPatch {
         /// parameter, so a stand-down can name the mod that rewrote it first. Without it the
         /// stand-down is a warning, since nothing shows another mod is the cause.
         /// </param>
+        /// <param name="fix">As for <see cref="LogStandDown"/>.</param>
         internal static IEnumerable<CodeInstruction> ReplaceCalls(
             IEnumerable<CodeInstruction> instructions, MethodInfo original, MethodInfo replacement,
-            string site, int expected = AnyCount, MethodBase patched = null) {
+            string site, int expected = AnyCount, MethodBase patched = null, Type fix = null) {
             if (original == null || replacement == null) {
-                WarnOnce($"{site}: a method this fix needs could not be resolved, so it is inactive here.");
+                WarnOnce($"{site}: a method this fix needs could not be resolved, so it is inactive here.", fix);
                 return instructions;
             }
 
@@ -122,7 +131,7 @@ namespace ValheimCommunityPatch {
             LogStandDown(
                 site,
                 $"expected {wanted} call(s) to {original.DeclaringType?.Name}.{original.Name}, found {found}",
-                patched);
+                patched, fix: fix);
             return instructions;
         }
 
@@ -185,6 +194,43 @@ namespace ValheimCommunityPatch {
 
             return DeclaredBy(info.Prefixes, hookClass) || DeclaredBy(info.Postfixes, hookClass)
                 || DeclaredBy(info.Finalizers, hookClass);
+        }
+
+        /// <summary>
+        /// Takes back every hook of the fix <paramref name="patchClass"/> belongs to, or of that class alone
+        /// when it is shared by several fixes.
+        /// </summary>
+        /// <remarks>
+        /// Harmony keeps a hook it could not build in the method's patch list, where it breaks the next patch
+        /// any mod makes on that method.
+        /// </remarks>
+        internal static void RemoveHooks(Harmony harmony, Type patchClass) {
+            Type fix = FixRegistry.FixOf(patchClass);
+
+            foreach (MethodBase original in new List<MethodBase>(harmony.GetPatchedMethods())) {
+                HarmonyLib.Patches info = Harmony.GetPatchInfo(original);
+                if (info == null) { continue; }
+
+                Exception last = null;
+                foreach (Patch patch in HookAudit.Mine(info)) {
+                    Type declaring = patch.PatchMethod.DeclaringType;
+                    if (fix != null ? FixRegistry.FixOf(declaring) != fix : declaring != patchClass) { continue; }
+
+                    // Each removal rebuilds the method, which fails until the last hook that cannot be built is gone.
+                    try {
+                        harmony.Unpatch(original, patch.PatchMethod);
+                        last = null;
+                    } catch (Exception ex) {
+                        last = ex;
+                    }
+                }
+
+                if (last != null) {
+                    Logger.LogWarning(
+                        $"{original.DeclaringType?.Name}.{original.Name} could not be rebuilt without the hooks of " +
+                        $"{(fix ?? patchClass).Name}: {last.GetType().Name}: {last.Message}");
+                }
+            }
         }
 
         private static bool DeclaredBy(IReadOnlyList<Patch> patches, Type hookClass) {

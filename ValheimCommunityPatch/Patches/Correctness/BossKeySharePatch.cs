@@ -2,6 +2,7 @@ using BepInEx.Configuration;
 using HarmonyLib;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using UnityEngine;
 
 namespace ValheimCommunityPatch.Patches.Correctness {
@@ -78,23 +79,69 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         private static void RPC_BossKillCredit(long sender, ZPackage pkg) {
             if (Enabled == null || !Enabled.Value || KeyControl.TakenOver) { return; }
 
-            string key = pkg.ReadString();
-            Vector3 position = pkg.ReadVector3();
-            bool requireHit = pkg.ReadBool();
-            if (string.IsNullOrEmpty(key)) { return; }
-
             Player localPlayer = Player.m_localPlayer;
             if (localPlayer == null) { return; }
-            if (Utils.DistanceXZ(localPlayer.transform.position, position) > MaxDistance.Value) { return; }
 
-            if (requireHit) {
-                string name = localPlayer.GetPlayerName();
-                bool hit = false;
-                for (int i = pkg.ReadInt(); i > 0 && !hit; i--) { hit = pkg.ReadString() == name; }
-                if (!hit) { return; }
+            try {
+                string key = pkg.ReadString();
+                Vector3 position = pkg.ReadVector3();
+                bool requireHit = pkg.ReadBool();
+
+                // The key is saved with the character, so only one a creature of this game or its mods gives is taken.
+                if (!IsDefeatKey(key, out bool isBoss)) { return; }
+                // Written so that a position that is not a number is out of range too.
+                if (!(Utils.DistanceXZ(localPlayer.transform.position, position) <= MaxDistance.Value)) { return; }
+
+                requireHit |= NeedsHit(key, isBoss);
+                if (requireHit && !ListsPlayer(pkg, localPlayer.GetPlayerName())) { return; }
+
+                localPlayer.AddUniqueKey(key);
+            } catch (EndOfStreamException) {
+                Logger.LogDebug($"{FixName}: ignored a boss kill message from peer {sender} that was cut short.");
+            }
+        }
+
+        // More hitters than any server holds players.
+        private const int MaxHitters = 128;
+
+        private static bool ListsPlayer(ZPackage pkg, string name) {
+            int count = pkg.ReadInt();
+            if (count > MaxHitters) { return false; }
+
+            for (int i = 0; i < count; i++) {
+                if (pkg.ReadString() == name) { return true; }
             }
 
-            localPlayer.AddUniqueKey(key);
+            return false;
+        }
+
+        private static bool NeedsHit(string key, bool isBoss) =>
+            RequireHit.Value && (isBoss || key.StartsWith(HildirBossKeyPrefix, StringComparison.Ordinal));
+
+        // Every defeat key a creature prefab sets, and whether a boss sets it. Read again when a mod adds prefabs.
+        private static readonly Dictionary<string, bool> DefeatKeys = new Dictionary<string, bool>(StringComparer.Ordinal);
+        private static int _prefabsRead;
+
+        private static bool IsDefeatKey(string key, out bool isBoss) {
+            isBoss = false;
+            ZNetScene scene = ZNetScene.instance;
+            if (string.IsNullOrEmpty(key) || scene == null) { return false; }
+
+            if (_prefabsRead != scene.m_namedPrefabs.Count) {
+                _prefabsRead = scene.m_namedPrefabs.Count;
+                DefeatKeys.Clear();
+                foreach (GameObject prefab in scene.m_namedPrefabs.Values) {
+                    if (prefab == null || !prefab.TryGetComponent(out Character character)) { continue; }
+
+                    string defeatKey = character.m_defeatSetGlobalKey;
+                    if (string.IsNullOrEmpty(defeatKey)) { continue; }
+
+                    DefeatKeys.TryGetValue(defeatKey, out bool boss);
+                    DefeatKeys[defeatKey] = boss || character.m_boss;
+                }
+            }
+
+            return DefeatKeys.TryGetValue(key, out isBoss);
         }
 
         // Read before OnDeath runs: it destroys the boss's ZDO, and the hit record and ownership with it.
@@ -114,7 +161,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 Key = key,
                 Position = __instance.transform.position,
                 IsOwner = nview.IsOwner(),
-                RequireHit = RequireHit.Value && (__instance.IsBoss() || key.StartsWith(HildirBossKeyPrefix, StringComparison.Ordinal)),
+                RequireHit = NeedsHit(key, __instance.IsBoss()),
             };
 
             if (kill.RequireHit) {

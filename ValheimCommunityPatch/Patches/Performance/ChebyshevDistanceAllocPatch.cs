@@ -74,7 +74,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
         private static IEnumerable<CodeInstruction> Unexpected(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             PatchHelper.LogStandDown(
-                "Utils.ChebyshevDistance", "the method does not build the three-value array this fix removes", original);
+                "Utils.ChebyshevDistance", "the method does not build the three-value array this fix removes", original,
+                fix: typeof(ChebyshevDistanceAllocPatch));
             return instructions;
         }
     }

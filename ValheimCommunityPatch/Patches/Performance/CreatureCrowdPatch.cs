@@ -208,7 +208,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             _timingAi = __runOriginal;
             if (!__runOriginal) { return; }
 
-            if (_engaged) { source = UpdateRestingAi(source, deltaTime); }
+            if (_engaged && Enabled.Value) { source = UpdateRestingAi(source, deltaTime); }
 
             _loopStart = Stopwatch.GetTimestamp();
         }
@@ -269,7 +269,29 @@ namespace ValheimCommunityPatch.Patches.Performance {
             if (!_engaged) { return; }
 
             _engaged = false;
+            ForgetCreatures();
             Logger.LogDebug($"{FixName}: creature updates fit the budget again, so every creature updates every step.");
+        }
+
+        internal static void OnWorldClosed() {
+            _engaged = false;
+            _everyStepMs = 0f;
+            _everyAiMs = 0f;
+            ForgetCreatures();
+        }
+
+        private static void ForgetCreatures() {
+            EveryStep.Clear();
+            EveryAi.Clear();
+            Resting.Clear();
+            RestingIndices.Clear();
+            RestingAi.Clear();
+            RestingAiIndices.Clear();
+        }
+
+        private static void ReadPlayerPositions() {
+            PlayerPositions.Clear();
+            foreach (Player player in Player.GetAllPlayers()) { PlayerPositions.Add(player.transform.position); }
         }
 
         private static bool TakenOver() {
@@ -283,9 +305,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static List<IMonoUpdater> UpdateRestingCharacters(List<IMonoUpdater> source, float deltaTime) {
             long start = Stopwatch.GetTimestamp();
 
-            PlayerPositions.Clear();
-            foreach (Player player in Player.GetAllPlayers()) { PlayerPositions.Add(player.transform.position); }
-
+            ReadPlayerPositions();
             EveryStep.Clear();
             Resting.Clear();
             RestingIndices.Clear();
@@ -338,18 +358,23 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
         }
 
-        // m_lastGroundHeight is the terrain under the creature, re-read by the update, so ground dug
-        // away from under a sleeping creature leaves it awake, to fall. The slope allowance is how
-        // far a capsule standing on a slope sits above the terrain under its center.
+        // Read from the terrain itself, so ground dug away from under a sleeping creature leaves it awake, to fall:
+        // Fix Repeated Ground Lookups leaves m_lastGroundHeight as it was until the creature moves. The slope
+        // allowance is how far a capsule standing on a slope sits above the terrain under its center.
         private static bool IsOnTerrain(Character creature) {
+            Vector3 position = creature.transform.position;
+            Heightmap ground = Heightmap.FindHeightmap(position);
+            if (ground == null || !HeightmapSampling.TryGetHeight(ground, position, out float height)) { return false; }
+
             float upright = Mathf.Max(creature.m_lastGroundNormal.y, 0.5f);
             float allowed = SleepMaxGroundGap + creature.GetRadius() * (1f / upright - 1f);
-            return Mathf.Abs(creature.transform.position.y - creature.m_lastGroundHeight.y) < allowed;
+            return Mathf.Abs(position.y - height) < allowed;
         }
 
         private static List<IUpdateAI> UpdateRestingAi(List<IUpdateAI> source, float deltaTime) {
             long start = Stopwatch.GetTimestamp();
 
+            ReadPlayerPositions();
             EveryAi.Clear();
             RestingAi.Clear();
             RestingAiIndices.Clear();

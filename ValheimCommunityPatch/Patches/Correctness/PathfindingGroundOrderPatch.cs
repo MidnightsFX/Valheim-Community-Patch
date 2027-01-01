@@ -23,7 +23,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 FixName,
                 true,
                 "Keeps creatures' navigation links on closely stacked floors stable instead of replacing them " +
-                "every few seconds; turning it on needs a game restart.");
+                "every few seconds.");
         }
 
         private static readonly MethodInfo RaycastNonAllocMethod =
@@ -69,9 +69,9 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("FindGround")]
         private static IEnumerable<CodeInstruction> FindGroundTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
-            if (Enabled == null || !Enabled.Value) { return instructions; }
-
-            return PatchHelper.ReplaceCalls(instructions, RaycastNonAllocMethod, SortedRaycastMethod, "Pathfinding.FindGround", expected: 1, patched: original);
+            return PatchHelper.ReplaceCalls(
+                instructions, RaycastNonAllocMethod, SortedRaycastMethod, "Pathfinding.FindGround", expected: 1, patched: original,
+                fix: typeof(PathfindingGroundOrderPatch));
         }
     }
 }

@@ -1,5 +1,4 @@
 ﻿using System.Collections.Generic;
-using BepInEx.Configuration;
 using HarmonyLib;
 using UnityEngine;
 
@@ -11,18 +10,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
     [ModDisableable]
     [HarmonyPatch(typeof(ZNetScene))]
     internal static class SceneIdleSkipPatch {
-        internal static ConfigEntry<bool> Verify;
-
-        internal static void BindConfig() {
-            Verify = ValConfig.BindServerConfig(
-                ValConfig.SectionDebug,
-                "Verify Scene Idle Skip",
-                false,
-                "Diagnostic. Runs every object pass and logs any the idle skip would have skipped that did " +
-                "real work; costs the passes the fix saves.",
-                advanced: true);
-        }
-
         // One full pass per second at the 30 Hz pass rate, for anything the hooks do not track.
         private const int HygieneInterval = 30;
 
@@ -31,13 +18,10 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
         private static readonly FixSwitch ApiSwitch = FixRegistry.SwitchOf(typeof(SceneIdleSkipPatch));
 
-        // The streamed ring the hash filter tests against; valid from the first pass on, and
+        // The streamed area the hash filter tests against; valid from the first pass on, and
         // aligned to the pass before it runs so a mid-pass change always registers.
         private static bool _ringValid;
-        private static int _ringMinX;
-        private static int _ringMaxX;
-        private static int _ringMinY;
-        private static int _ringMaxY;
+        private static StreamedArea _ring;
         private static bool _ringAliased;
 
         private static ZNetScene _snapshotScene;
@@ -52,7 +36,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static long _ringHashAtPrefix;
         private static long _createdAtPrefix;
         private static bool _ranFullPass;
-        private static bool _wouldSkip;
 
         // A missing hook means a whole class of scene change goes uncounted and the skip would
         // hide real work, so the answer gates the fix entirely.
@@ -63,48 +46,44 @@ namespace ValheimCommunityPatch.Patches.Performance {
                && PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(ZDOMan), "RemoveFromSector"), typeof(RemoveFromSectorHook))
                && PatchHelper.HasHook(AccessTools.DeclaredPropertySetter(typeof(ZDO), nameof(ZDO.Created)), typeof(CreatedSetterHook)));
 
-        // Verify telemetry. "0 divergences" only means something if the skip predicate actually
-        // armed, so the summary reports how often it would have skipped.
-        private const int VerifyReportInterval = 900;
-        private static bool _verifyActive;
-        private static int _verifyPasses;
-        private static int _verifyWouldSkip;
-        private static int _verifyDivergences;
-        private static int _passesSinceReport;
-
         // The change hooks run even while the fix is switched off, so the state is right when it is back on.
 
-        // AddToSector and RemoveFromSector are the only writers of the sector stores. The XOR makes an in-ring move,
-        // or the sector bounce every ZDO-data packet does, cancel out, while an arrival, departure, spawn or despawn
-        // changes the hash. The Created setter counts the changes that bypass the sector stores.
+        // AddToSector and RemoveFromSector are the only writers of the sector stores. The XOR makes a move within one
+        // band, or the sector bounce every ZDO-data packet does, cancel out, while an arrival, departure, spawn or
+        // despawn changes the hash, and so does a move between bands, since only Distant objects load in the distant
+        // one. _createdVersion counts the changes that bypass the sector stores.
 
         // AddToSector receives the new sector and RemoveFromSector the old one, so each firing is
         // filtered by the sector it actually touched. Both hand over a packed sector index and the
-        // ring test is in zone coordinates. Index 0 is not one zone but every zone outside the
-        // +/-256 grid, so it counts exactly when the ring reaches past the grid, which a dedicated
-        // server's always does.
-        private static void OnSectorTouched(ZDO zdo, ZoneSystem.SectorIndex sectorIndex) {
+        // band test is in zone coordinates. Index 0 is not one zone but every zone outside the
+        // +/-256 grid, so it counts, as a band of its own, exactly when the ring reaches past the
+        // grid, which a dedicated server's always does.
+        private static bool OnSectorTouched(ZDO zdo, ZoneSystem.SectorIndex sectorIndex) {
+            int band = AliasedBand;
             if (_ringValid) {
                 if (sectorIndex == ZoneSystem.SectorZero) {
-                    if (!_ringAliased) { return; }
+                    if (!_ringAliased) { return false; }
                 } else {
-                    Vector2s sector = ZoneSystem.IndexToSector(sectorIndex.Sector);
-                    if (sector.x < _ringMinX || sector.x > _ringMaxX || sector.y < _ringMinY || sector.y > _ringMaxY) {
-                        return;
-                    }
+                    StreamBand streamed = _ring.BandOf(ZoneSystem.IndexToSector(sectorIndex.Sector));
+                    if (streamed == StreamBand.Outside) { return false; }
+
+                    band = (int)streamed;
                 }
             }
 
-            _ringHash ^= Scatter(zdo.m_uid);
+            _ringHash ^= Scatter(zdo.m_uid, band);
+            return true;
         }
+
+        private const int AliasedBand = 0;
 
         // The XOR of raw consecutive ids cancels (4 ^ 5 ^ 6 ^ 7 == 0), and the objects of one
         // generated zone are numbered consecutively, so a batch of them arriving between two
         // passes could leave the hash unchanged. Each id is spread over 64 bits first, with the
-        // SplitMix64 finalizer.
-        private static long Scatter(ZDOID id) {
+        // SplitMix64 finalizer, and the band goes above the id's own 32 bits.
+        private static long Scatter(ZDOID id, int band) {
             unchecked {
-                ulong x = (ulong)id.UserID * 0x9E3779B97F4A7C15UL + id.ID;
+                ulong x = (ulong)id.UserID * 0x9E3779B97F4A7C15UL + id.ID + ((ulong)band << 32);
                 x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9UL;
                 x = (x ^ (x >> 27)) * 0x94D049BB133111EBUL;
                 return (long)(x ^ (x >> 31));
@@ -119,8 +98,15 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
         [HarmonyPatch(typeof(ZDOMan), "RemoveFromSector")]
         internal static class RemoveFromSectorHook {
+            // A new portal is filed like any object and then moved to the portal store, which cancels
+            // out in the hash although it has arrived.
             [HarmonyPostfix]
-            private static void Postfix(ZDO zdo, ZoneSystem.SectorIndex sectorIndex) => OnSectorTouched(zdo, sectorIndex);
+            private static void Postfix(ZDO zdo, ZoneSystem.SectorIndex sectorIndex) {
+                if (!OnSectorTouched(zdo, sectorIndex)) { return; }
+
+                Game game = Game.instance;
+                if (!ReferenceEquals(game, null) && game.PortalPrefabHash.Contains(zdo.GetPrefab())) { _createdVersion++; }
+            }
         }
 
         [HarmonyPatch(typeof(ZDO), nameof(ZDO.Created), MethodType.Setter)]
@@ -151,19 +137,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 && simulationDistance.Equals(_snapshotSimulationDistance)
                 && _skipsSinceFullPass < HygieneInterval;
 
-            bool verify = Verify != null && Verify.Value;
-
-            if (_verifyActive && !verify) {
-                _verifyActive = false;
-                LogVerifySummary("final");
-                _verifyPasses = 0;
-                _verifyWouldSkip = 0;
-                _verifyDivergences = 0;
-                _passesSinceReport = 0;
-            }
-            _verifyActive = verify;
-
-            if (canSkip && !verify) {
+            if (canSkip) {
                 _skipsSinceFullPass++;
                 return false;
             }
@@ -171,23 +145,17 @@ namespace ValheimCommunityPatch.Patches.Performance {
             // Cleared here and only re-armed by the postfix, so an exception mid-pass cannot
             // leave a stale armed skip.
             _idle = false;
-            _wouldSkip = canSkip;
             _zoneAtPrefix = zone;
 
-            // A square of the full simulation radius. The streamed set is the inscribed disc, so
-            // this over-covers, which is the safe direction: no in-ring change goes uncounted.
-            int span = simulationDistance.TotalSimulationDistance;
-            _ringMinX = zone.x - span;
-            _ringMaxX = zone.x + span;
-            _ringMinY = zone.y - span;
-            _ringMaxY = zone.y + span;
+            _ring = new StreamedArea(zone, simulationDistance, zoneSystem.m_zoneSize);
 
-            // A square that reaches past the grid, or onto the grid corner index 0 unpacks to,
-            // has a corner the game files under index 0.
-            _ringAliased = ZoneSystem.SectorToIndex(_ringMinX, _ringMinY) == ZoneSystem.SectorZero
-                || ZoneSystem.SectorToIndex(_ringMinX, _ringMaxY) == ZoneSystem.SectorZero
-                || ZoneSystem.SectorToIndex(_ringMaxX, _ringMinY) == ZoneSystem.SectorZero
-                || ZoneSystem.SectorToIndex(_ringMaxX, _ringMaxY) == ZoneSystem.SectorZero;
+            // The square around the ring reaches past the grid, or onto the grid corner index 0
+            // unpacks to, exactly when the game files one of its corners under index 0.
+            int span = simulationDistance.TotalSimulationDistance;
+            _ringAliased = ZoneSystem.SectorToIndex(zone.x - span, zone.y - span) == ZoneSystem.SectorZero
+                || ZoneSystem.SectorToIndex(zone.x - span, zone.y + span) == ZoneSystem.SectorZero
+                || ZoneSystem.SectorToIndex(zone.x + span, zone.y - span) == ZoneSystem.SectorZero
+                || ZoneSystem.SectorToIndex(zone.x + span, zone.y + span) == ZoneSystem.SectorZero;
             _ringValid = true;
 
             _ringHashAtPrefix = _ringHash;
@@ -206,49 +174,19 @@ namespace ValheimCommunityPatch.Patches.Performance {
             // The pass's own creations and removals bumped the counters, so a pass that did
             // anything fails this and the next pass runs full.
             bool versionQuiet = _ringHash == _ringHashAtPrefix && _createdVersion == _createdAtPrefix;
-            bool predictedSkip = _wouldSkip;
-            _wouldSkip = false;
-
-            if (_verifyActive) {
-                _verifyPasses++;
-                if (predictedSkip) { _verifyWouldSkip++; }
-
-                if (++_passesSinceReport >= VerifyReportInterval) {
-                    _passesSinceReport = 0;
-                    LogVerifySummary("periodic");
-                }
-            }
 
             // Counting pending candidates over tens of thousands of entries per pass while the
             // world streams in was measured at whole seconds of login time, so only look when
-            // the answer can matter, and only as far as the first one unless verify reports it.
-            if (!versionQuiet && !predictedSkip) { return; }
+            // the answer can matter, and only as far as the first one.
+            if (!versionQuiet) { return; }
 
-            bool areaLoaded = ZoneSystem.instance != null && ZoneSystem.instance.IsActiveAreaLoaded();
-            if (!areaLoaded && !predictedSkip) { return; }
+            if (ZoneSystem.instance == null || !ZoneSystem.instance.IsActiveAreaLoaded()) { return; }
 
             // The lists as FindSectorObjects filled them for this pass, never the spawn queue
             // in m_tempCurrentObjects2: SpawnQueueCachePatch keeps that across passes, so between
             // its rebuilds it does not hold a ZDO that has arrived since.
-            int limit = predictedSkip ? int.MaxValue : 1;
-            int pendingNear = CountPending(__instance, __instance.m_tempCurrentObjects, limit);
-            int pendingDistant = CountPending(__instance, __instance.m_tempCurrentDistantObjects, limit);
-
-            if (predictedSkip) {
-                if (!versionQuiet || pendingNear > 0 || pendingDistant > 0 || __instance.m_tempRemoved.Count > 0) {
-                    _verifyDivergences++;
-                    Logger.LogError(
-                        $"Scene idle skip verify: DIVERGED - a pass predicted skippable did work " +
-                        $"(ring hash changed {(_ringHash != _ringHashAtPrefix)}, created delta " +
-                        $"{_createdVersion - _createdAtPrefix}, pending near {pendingNear}, " +
-                        $"pending distant {pendingDistant}, removed " +
-                        $"{__instance.m_tempRemoved.Count}). Vanilla ran, so nothing was lost. " +
-                        "Please report this - leave 'Verify Scene Idle Skip' on until it is " +
-                        "understood, since verify mode always runs the full pass.");
-                }
-            }
-
-            _idle = versionQuiet && pendingNear == 0 && pendingDistant == 0 && areaLoaded;
+            _idle = !HasPending(__instance, __instance.m_tempCurrentObjects)
+                && !HasPending(__instance, __instance.m_tempCurrentDistantObjects);
             if (!_idle) { return; }
 
             _snapshotScene = __instance;
@@ -258,27 +196,14 @@ namespace ValheimCommunityPatch.Patches.Performance {
             _snapshotSimulationDistance = ZNet.instance.GetSyncedSimulationDistance();
         }
 
-        private static void LogVerifySummary(string kind) {
-            Logger.LogInfo(
-                $"Idle skip verify ({kind}): would have skipped {_verifyWouldSkip} of " +
-                $"{_verifyPasses} passes, {_verifyDivergences} divergence(s). A large skip share " +
-                "with zero divergences means the fix will engage in this area once Verify is off.");
-        }
-
-        // Uncreated candidates whose prefab resolves, counted up to limit. A permanently
-        // unresolvable ZDO (a removed mod's object, which vanilla re-enumerates forever) must not
-        // hold the scene out of idle.
-        private static int CountPending(ZNetScene scene, List<ZDO> zdos, int limit) {
-            int pending = 0;
-            for (int i = 0; i < zdos.Count && pending < limit; i++) {
-                ZDO zdo = zdos[i];
-                if (zdo.Created) { continue; }
-                if (scene.GetPrefab(zdo.GetPrefab()) == null) { continue; }
-
-                pending++;
+        // An uncreated candidate whose prefab resolves. A permanently unresolvable ZDO (a removed
+        // mod's object, which vanilla re-enumerates forever) must not hold the scene out of idle.
+        private static bool HasPending(ZNetScene scene, List<ZDO> zdos) {
+            for (int i = 0; i < zdos.Count; i++) {
+                if (!zdos[i].Created && scene.GetPrefab(zdos[i].GetPrefab()) != null) { return true; }
             }
 
-            return pending;
+            return false;
         }
     }
 }

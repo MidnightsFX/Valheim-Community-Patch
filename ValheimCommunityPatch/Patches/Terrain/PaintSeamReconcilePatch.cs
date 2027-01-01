@@ -20,6 +20,7 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                 true,
                 "Makes terrain paint agree along zone borders, so dirt painted next to a border carries across " +
                 "instead of stopping in a hard straight line.");
+            Enabled.SettingChanged += (sender, args) => HeightmapSampling.RebuildLoaded();
         }
 
         // Neighbor textures touched during one pass, uploaded once at the end.
@@ -68,6 +69,7 @@ namespace ValheimCommunityPatch.Patches.Terrain {
 
             for (int i = 0; i < DirtyNeighbors.Count; i++) {
                 DirtyNeighbors[i].m_paintMask.Apply();
+                Performance.GrassBuildThreadPatch.OnTerrainChanged(DirtyNeighbors[i]);
             }
 
             DirtyNeighbors.Clear();

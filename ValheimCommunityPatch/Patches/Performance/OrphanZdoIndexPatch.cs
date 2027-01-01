@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using BepInEx.Configuration;
 using HarmonyLib;
 
 namespace ValheimCommunityPatch.Patches.Performance {
@@ -10,17 +9,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
     [ModDisableable]
     [HarmonyPatch(typeof(ZDOMan))]
     internal static class OrphanZdoIndexPatch {
-        internal static ConfigEntry<bool> Verify;
-
-        internal static void BindConfig() {
-            Verify = ValConfig.BindServerConfig(
-                ValConfig.SectionDebug,
-                "Verify Orphan Index",
-                false,
-                "Diagnostic. Runs vanilla's full scan beside the indexed sweep on every disconnect, uses " +
-                "vanilla's result and logs any disagreement; costs the scan this fix saves.",
-                advanced: true);
-        }
 
         // ZDOID -> the bucket it is filed under. Authoritative for removal, because by the time
         // HandleDestroyedZDO's postfix runs the ZDO has been reset and pooled.
@@ -30,7 +18,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
         private static readonly HashSet<long> ConnectedScratch = new HashSet<long>();
         private static readonly List<ZDO> OrphanScratch = new List<ZDO>();
-        private static readonly List<ZDO> VanillaScratch = new List<ZDO>();
         private static readonly List<ZDOID> StaleScratch = new List<ZDOID>();
 
         private const long NoOwner = 0L;
@@ -159,8 +146,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static bool RemoveOrphanNonPersistentZDOSPrefix(ZDOMan __instance) {
             if (ApiSwitch.Off || !Hooks.Healthy) { return true; }
 
-            bool verify = Verify != null && Verify.Value;
-
             ConnectedScratch.Clear();
             ConnectedScratch.Add(__instance.m_sessionID);
 
@@ -172,17 +157,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             // Materialised before any destroying starts, because SetOwner mutates these buckets.
             OrphanScratch.Clear();
             CollectIndexed(__instance);
-
-            if (verify) {
-                VanillaScratch.Clear();
-                CollectFullScan(__instance);
-                ReportDivergence();
-
-                Destroy(__instance, VanillaScratch);
-                VanillaScratch.Clear();
-                OrphanScratch.Clear();
-                return false;
-            }
 
             Destroy(__instance, OrphanScratch);
             OrphanScratch.Clear();
@@ -210,56 +184,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             // anyway keeps a missed path from growing the index for the life of the server.
             for (int i = 0; i < StaleScratch.Count; i++) { Untrack(StaleScratch[i]); }
             StaleScratch.Clear();
-        }
-
-        // Vanilla's predicate, read-only, for the verify path.
-        private static void CollectFullScan(ZDOMan zdoMan) {
-            foreach (KeyValuePair<ZDOID, ZDO> pair in zdoMan.m_objectsByID) {
-                ZDO zdo = pair.Value;
-                if (zdo.Persistent) { continue; }
-                if (zdo.HasOwner() && ConnectedScratch.Contains(zdo.GetOwner())) { continue; }
-
-                VanillaScratch.Add(zdo);
-            }
-        }
-
-        private static void ReportDivergence() {
-            HashSet<ZDOID> indexed = new HashSet<ZDOID>();
-            for (int i = 0; i < OrphanScratch.Count; i++) { indexed.Add(OrphanScratch[i].m_uid); }
-
-            int missed = 0, extra = 0;
-            ZDOID firstMissed = ZDOID.None, firstExtra = ZDOID.None;
-
-            HashSet<ZDOID> scanned = new HashSet<ZDOID>();
-            for (int i = 0; i < VanillaScratch.Count; i++) {
-                ZDOID uid = VanillaScratch[i].m_uid;
-                scanned.Add(uid);
-                if (indexed.Contains(uid)) { continue; }
-
-                if (missed == 0) { firstMissed = uid; }
-                missed++;
-            }
-
-            foreach (ZDOID uid in indexed) {
-                if (scanned.Contains(uid)) { continue; }
-
-                if (extra == 0) { firstExtra = uid; }
-                extra++;
-            }
-
-            if (missed == 0 && extra == 0) {
-                Logger.LogInfo(
-                    $"Orphan index verify: agreed on {VanillaScratch.Count} orphan(s) out of " +
-                    $"{OwnerOf.Count} tracked non-persistent ZDO(s).");
-                return;
-            }
-
-            Logger.LogError(
-                $"Orphan index verify: DIVERGED. The full scan found {missed} orphan(s) the index " +
-                $"missed (first {firstMissed}), and the index claimed {extra} the full scan did not " +
-                $"(first {firstExtra}). Vanilla's result was used. Please report this - leave " +
-                "'Verify Orphan Index' on until it is understood, since the verify pass acts on " +
-                "vanilla's answer.");
         }
 
         private static void Destroy(ZDOMan zdoMan, List<ZDO> orphans) {

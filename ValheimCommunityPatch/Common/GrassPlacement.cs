@@ -365,9 +365,6 @@ namespace ValheimCommunityPatch {
 
         // Main thread only.
         internal object Patch;
-        // With verification on: the game's own build of the patch, made when the terrain was copied,
-        // as each grass object's blades in order.
-        internal List<Matrix4x4[]> Reference;
         // Grass the patch held before this rebuild, kept on screen until this one is applied.
         internal readonly List<GameObject> Retired = new List<GameObject>();
 

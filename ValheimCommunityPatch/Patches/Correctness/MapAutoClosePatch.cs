@@ -43,7 +43,9 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch(nameof(Game.UpdateNoMap))]
         private static IEnumerable<CodeInstruction> UpdateNoMapTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) =>
-            PatchHelper.ReplaceCalls(instructions, SetMapModeMethod, GuardedSetMapModeMethod, "Game.UpdateNoMap", expected: 1, patched: original);
+            PatchHelper.ReplaceCalls(
+                instructions, SetMapModeMethod, GuardedSetMapModeMethod, "Game.UpdateNoMap", expected: 1, patched: original,
+                fix: typeof(MapAutoClosePatch));
 
         // Read at call time rather than at patch time, so the toggle applies without a restart.
         private static void GuardedSetMapMode(Minimap minimap, Minimap.MapMode mode) {

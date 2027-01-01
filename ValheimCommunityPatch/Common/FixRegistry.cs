@@ -12,10 +12,7 @@ namespace ValheimCommunityPatch {
     /// class under ValheimCommunityPatch.Patches, and its id is the class name.
     /// </summary>
     /// <remarks>
-    /// Fed from four places: ApplyPatches records whether each class patched, BindFixToggle
-    /// records the fix's on/off entry, the stand-down checks record when a fix gives way to
-    /// another mod, and <see cref="Disable"/> records another mod turning a fix off through the
-    /// API. Stand-downs are mostly decided lazily, at a fix's first use in a world, so a fix can
+    /// Stand-downs are mostly decided lazily, at a fix's first use in a world, so a fix can
     /// read Active early in a session and StoodDown later. Read from any thread.
     /// </remarks>
     internal static class FixRegistry {
@@ -27,7 +24,7 @@ namespace ValheimCommunityPatch {
         internal const int StateNotApplied = 4;
         internal const int StateFailed = 5;
 
-        private enum Outcome { Pending, Applied, NotApplied, Failed }
+        internal enum Outcome { Pending, Applied, NotApplied, Failed }
 
         private sealed class Entry {
             internal Type Fix;
@@ -54,8 +51,8 @@ namespace ValheimCommunityPatch {
         }
 
         /// <summary>
-        /// Records how applying one patch class went. A fix whose nested hook class failed is
-        /// Failed even when its other classes applied.
+        /// Records how applying one patch class went. A fix with one class that failed is Failed,
+        /// whatever its other classes did.
         /// </summary>
         internal static void RecordPatched(Type patchClass, bool patchedAnything) {
             Entry entry = Get(patchClass);
@@ -68,11 +65,40 @@ namespace ValheimCommunityPatch {
             }
         }
 
+        /// <summary>Records a patch class that did not apply, and turns its whole fix off.</summary>
         internal static void RecordFailed(Type patchClass) {
             Entry entry = Get(patchClass);
             if (entry == null) { return; }
 
             lock (Gate) { entry.Outcome = Outcome.Failed; }
+            entry.Switch.TurnOff();
+        }
+
+        /// <summary>True when a class of the fix this patch class belongs to did not apply.</summary>
+        internal static bool HasFailed(Type patchClass) {
+            Entry entry = Get(patchClass);
+            if (entry == null) { return false; }
+
+            lock (Gate) { return entry.Outcome == Outcome.Failed; }
+        }
+
+        internal static List<Type> FixesWith(Outcome outcome) {
+            List<Type> fixes = new List<Type>();
+            lock (Gate) {
+                foreach (Entry entry in ById.Values) {
+                    if (entry.Outcome == outcome) { fixes.Add(entry.Fix); }
+                }
+            }
+
+            return fixes;
+        }
+
+        /// <summary>Turns every fix off, so each hands back what it holds before the mod unpatches itself.</summary>
+        internal static void TurnOffAll() {
+            List<Entry> entries;
+            lock (Gate) { entries = new List<Entry>(ById.Values); }
+
+            foreach (Entry entry in entries) { entry.Switch.TurnOff(); }
         }
 
         /// <summary>Records a patch class that was deliberately not applied (client-only on a dedicated server).</summary>

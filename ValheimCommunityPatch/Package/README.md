@@ -7,8 +7,8 @@ This mod exists to fix things that are broken or pathologically slow in Valheim 
 Most performance fixes are always on; the few that can be switched off have a setting. Correctness
 and terrain fixes each have their own on/off setting, on by default except Repair Saved Rotations.
 Server memory fixes are off by default, see [Server memory](#server-memory-opt-in). Settings are
-admin-only and server-synced, except those under `Client config`, which each player sets for
-themselves. The dedicated-server garbage collector settings are in a separate plugin, [Valheim
+admin-only and server-synced, except those under `Client config` and `Debug`, which each machine sets
+for itself. The dedicated-server garbage collector settings are in a separate plugin, [Valheim
 Community Patch GC](https://thunderstore.io/c/valheim/p/MidnightMods/ValheimCommunityPatchGC/).
 
 Each fix is tagged with the side it is worth installing on. *(server)* fixes only do something on
@@ -134,6 +134,9 @@ fix under [Credit and sources](#credit-and-sources).
   to read and write its slots.
 - **Fix Station Range Scans** *(client)* — makes the build-mode checks for nearby crafting stations and
   extensions, which run every frame, cheaper per station.
+- **Fix Snap Point Search** *(client)* — remembers the snap points around the piece you are holding
+  instead of collecting those of every piece within 10 m again each frame. Very large modded pieces now
+  also snap at points further than 10 m from their center.
 - **Fix Smelter Catch-up Reads** *(both)* — stops a smelter catching up on missed production from
   re-reading its fuel and ore once per simulated second, which caused a frame spike when a base loads.
 - **Fix Idle Sound Updates** *(client)* — drops a finished one-shot sound out of the per-frame audio
@@ -298,8 +301,18 @@ is also what everything stands on, so it runs on every side too.
   behind, where vanilla throws an error every frame and nothing despawns again.
 - **Fix Removed Object Errors** *(both)* — stops an error now and then when a sign is destroyed or a
   leviathan, meteorite or other multi-part rock is mined out.
-- **Tolerate Duplicate ZDOs On Load** *(server)* — loads a save containing duplicate ZDO ids, keeping
-  the later one and logging a warning, instead of refusing to load.
+- **Tolerate Duplicate ZDOs On Load** *(server)* — loads an old world (saved before world version 31)
+  whose save holds duplicate object ids, keeping the later one and logging a warning, instead of refusing
+  to load.
+- **Protect World Saves** *(server)* — deletes the previous save only once every file of the new one is
+  stored, and stops an error during clean-up or the auto-backup, such as a file locked by another program or
+  a full disk, from deleting the save that just finished. In vanilla that leaves a world that cannot be
+  loaded. Save files that vanish from storage while the world is open are written again from memory, and the
+  world list no longer deletes the last main files of a damaged world. It cannot bring back what a world has
+  already lost.
+- **Safe Backup Restores** *(both)* — keeps the current world whole when restoring a backup fails, where
+  vanilla could delete its main files. It either stays in place or is kept as a restore backup in Manage
+  Saves. An incomplete restore or auto-backup is removed and reported as failed instead of being kept.
 - **Fix Effect Areas** *(both)* — stops fire warmth and wetness checks missing in dense builds, and
   stops a character that died inside an effect area causing an error every physics step.
 - **Fix Fuel And Ore Loss** *(client)* — takes over a smelter, kiln or fireplace before adding fuel or
@@ -307,7 +320,8 @@ is also what everything stands on, so it runs on every side too.
   owner is still playing is left to them.
 - **Refund Rejected Station Items** *(both)* — drops an item back at the player when a smelter, kiln,
   fireplace, cooking station or fermenter rejects it because the station changed owner or filled up
-  after the item left their inventory. Inactive when AutomaticFuel is installed.
+  after the item left their inventory, and when a cooking station that changed owner would have lost it.
+  Inactive when AutomaticFuel is installed.
 - **Share Boss Defeat Keys** *(client)* — gives every nearby player the boss defeat key, not only the
   one whose game owned the boss, even on a vanilla server. With **Boss Defeat Key Requires Hit** (on by
   default) only players in range who hit the boss get it. The world key is set whoever or whatever killed
@@ -373,16 +387,16 @@ is also what everything stands on, so it runs on every side too.
   the Shadow looks the same.
 - **Fix Unkillable Creatures** *(both)* — finishes the death of a creature stuck at zero health and
   ignoring every hit, mostly Deep North creatures whose owner changed during their death animation and
-  creatures whose death another mod broke. A creature whose health another mod made `NaN` is put back to
-  full health.
+  creatures whose death another mod broke. A creature whose health another mod made `NaN` or infinite is
+  put back to full health, unless its maximum health is infinite too.
 - **Fix Cloth Wind Shelter Errors** *(both)* — stops the `MagicaCloth component not found` error, stack
   trace included, that a Root Crown logs each time one is dropped, put on a stand or worn by a player
   coming into range; the crown looks the same.
 - **Fix Loading Screen Wait** *(both)* — ends a portal, respawn or login loading screen once the
   buildings and terrain edits around you have arrived and been built, instead of after a fixed 8 seconds
-  that can drop you under floors that have not arrived. A dedicated server needs the mod too, or the
-  game's own timings apply; past `Loading Confirmation Timeout` (default 20 s) the game's own checks
-  decide.
+  that can drop you under floors that have not arrived. In land nobody has visited, the server
+  generates the ground you arrive on first. A dedicated server needs the mod too, or the game's own
+  timings apply; past `Loading Confirmation Timeout` (default 20 s) the game's own checks decide.
 - **Fix Lost Bed Spawn Point** *(client)* — keeps your bed as the respawn point for up to 30 s while the
   server has not yet sent the area around it, instead of sending you to the world start, which mods that
   shorten the respawn wait made common.
@@ -449,8 +463,8 @@ is also what everything stands on, so it runs on every side too.
 - **Repair Saved Rotations** *(server, off by default)* — turns building pieces that a save before
   Valheim 1.0.30 left half a degree short back to where they were placed, when the world loads. A
   building mod's 1 degree steps can land on the same angles, so the admin decides; loading the world
-  logs how many pieces sit there. Pieces that this mod's old Fix Saved Rotations saved as placed are
-  left alone.
+  logs how many pieces sit there. The next world save keeps the repair. Pieces that this mod's old Fix
+  Saved Rotations saved as placed are left alone.
 - **Fix Fence Gate Rain Damage** *(both)* — stops the wood fence gate taking damage in the rain or under
   water, as the wood fence it is built into does not. The game that owns the gate, usually the closest
   player's, works out rain damage, so every player should have the mod. Damage a gate already took stays
@@ -469,10 +483,11 @@ is also what everything stands on, so it runs on every side too.
   the stand; each stand is repaired as it loads.
 - **Fix Armor Stand Poses** *(client)* — makes the pose chosen on an armor stand stay after a relog and
   show for other players, instead of changing only on your own screen and logging an error.
-- **Fix Failed Zone Generation** *(server)* — when an error, usually another mod's, stops a new area
+- **Fix Failed Zone Generation** *(both)* — when an error, usually another mod's, stops a new area
   generating, removes what it had already placed so the next try generates it once, instead of adding
   another copy of every tree, rock and building to the world ten times a second. The first error is logged
-  in full, and an area that fails three times in a row is retried once a minute.
+  in full, and an area that fails three times in a row is retried once a minute. An error while a location
+  or dungeon room is placed also no longer leaves later copies of it missing pieces.
 - **Fix Mixed Up Dungeon Rooms** *(server)* — keeps a dungeon, camp or village from being built with
   another dungeon's rooms when a second location finishes loading at the same moment. The game shares one
   room list between them. Places that were already generated keep the rooms they have.
@@ -516,15 +531,13 @@ Shelter Errors redirect rather than delete: turn on `EnableDebugMode` and the me
 These are **off by default**. Each trades a little re-allocation or a shorter safety margin for
 memory a busy dedicated server otherwise never gets back, which is the operator's call, so each
 has its own toggle in the `Fixes - Server Memory` config section. They exist for servers whose
-memory climbs with uptime under many players; a small server gains little from them. The `vcp_zdomem` server
-console command (an admin can run it remotely) and the `Log ZDO Memory Stats` diagnostic print the
-sizes involved, so the effect can be seen before and after turning one on.
+memory climbs with uptime under many players; a small server gains little from them.
 
 - **Evict Dead ZDO Records** *(server)* — lets the server forget a destroyed object after `Dead ZDO
   Retain Seconds` (default 600) instead of keeping every one until the world reloads. The record only
   guards against stale copies a player might send back, which arrive within seconds of the destroy.
 - **Trim ZDO Data Pool** *(server)* — caps the pools that recycle objects' field tables at `ZDO Data
-  Pool Max Depth` per type and clears the strings and byte arrays a recycled table still holds, so
+  Pool Max Depth` per type and stops recycling the ones that hold strings and byte arrays, so
   memory can come back down from the busiest moment since the world loaded. A plateau rather than a
   climb, and the smaller of the two.
 
@@ -589,6 +602,7 @@ The mods involved:
 | Fix Material Fader Settling | MidnightsFX | — |
 | Fix Cooking Slot Keys | Iron Gate Studio | The key-hash pattern, taken from `ArmorStand.InitKeys` |
 | Fix Station Range Scans | MidnightsFX | — |
+| Fix Snap Point Search | Krosshair (wire) | The report and the cause; that mod still searches every frame and skips the pieces out of reach ([ValheimWirePatches](https://github.com/Krosshair/WireMods/tree/main/ValheimWirePatches)) |
 | Fix Smelter Catch-up Reads | MidnightsFX | — |
 | Fix Idle Sound Updates | MidnightsFX | — |
 | Fix Loading Zone Cadence | MidnightsFX | — |
@@ -648,6 +662,8 @@ The mods involved:
 | --- | --- | --- |
 | Fix Object Unload Crash | ComfyMods — Scenic | The approach |
 | Tolerate Duplicate ZDOs On Load | ComfyMods — Atlas | The duplicate-id tolerance |
+| Protect World Saves | MidnightsFX | — |
+| Safe Backup Restores | MidnightsFX | — |
 | Fix Effect Areas | ComfyMods — Effectual | Both defects; our fix for the dangling reference differs |
 | Fix Fuel And Ore Loss | Zen.ModLib (catalog) | The root cause; rewritten as prefixes |
 | Share Boss Defeat Keys | Zen.ModLib (catalog) | The defect and approach; rewritten with one globally registered RPC |
@@ -764,13 +780,8 @@ What a one-sided install gets you:
 - **Client only** — every *(client)* and *(both)* fix, for you specifically. The *(server)* fixes are
   installed but inert unless you are the one hosting.
 
-Two caveats for mixed groups:
-
-- Config values are only synced from the server to clients that have the mod — with a one-sided
-  install each machine uses its own config file.
-- Several fixes are applied by rewriting the method rather than wrapping it, and those read their
-  config once when the game starts. Their descriptions say so. Changing one of those — including a
-  value the server syncs down mid-session — does not take effect on that machine until it restarts.
+Config values are only synced from the server to clients that have the mod, so with a one-sided install
+each machine uses its own config file.
 
 If both the server and a client have the mod, their versions must match on major and minor; Jotunn
 refuses the connection otherwise, rather than letting the two sides disagree about behavior.
@@ -791,7 +802,8 @@ When that happens the log names the other mod once a session, at info level, wit
 *"... also rewrites this method (expected 1 call(s) to Object.Instantiate, found 0), so this fix leaves
 it to that mod"*. That is the mechanism working, not a failure. The same stand-down with no other mod's
 rewrite on the method is logged as a warning, since a game update is then the likelier cause. A real
-failure looks different — `fix(es) failed` on the startup line, with the exception above it.
+failure looks different — a startup warning that says `fix(es) failed and are off` and names them, with
+the exception above it. A fix that fails anywhere is taken out whole rather than left half applied.
 
 Object unloading follows the same principle. Fix Unload Discovery Scan and Fix Object Unload Crash
 decide what to unload only after every other mod has had its say, so a mod that keeps an object
@@ -811,6 +823,9 @@ together, and BetterZeeLog's versions of those three take effect.
 
 Known overlap: **Network Performance System** 1.9.1 and later apply the same idle creature fix as Fix
 Idle Creature Sync. When it is installed this mod's version stands down and says so once in the log.
+On a host it can also pass an item on to a station's current owner. Refund Rejected Station Items stays
+on beside it: an item passed on is never refunded as well, and one it cannot pass on, or that finds the
+station full, still comes back.
 
 Known overlap: **PersonalProgression** and other per-player progression mods decide which keys each
 player gets and refuse the rest. When another mod can refuse player keys, Share Boss Defeat Keys stands

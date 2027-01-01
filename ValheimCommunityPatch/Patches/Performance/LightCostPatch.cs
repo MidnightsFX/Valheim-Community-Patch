@@ -32,11 +32,13 @@ namespace ValheimCommunityPatch.Patches.Performance {
             // Cached with the anchor so the prefix is one dictionary hit and a bool between
             // refreshes. A skip flips at most ten frames late, which is centimeters on these gates.
             public bool m_skip;
-            // An update has run with the light switched on since ApplySettings last zeroed it.
+            // An update has run with the light on and faded in since ApplySettings last zeroed it.
             public bool m_lit;
         }
 
         private const int AnchorRefreshFrames = 10;
+        // How long the reduced-flashing setting's smoothing, which halves the gap every 0.15 s, takes to catch up.
+        private const float SmoothingSeconds = 0.75f;
 
         // Keyed on GetInstanceID() for consistency with the other registries (see TeardownHooks).
         // On this single-probe path the id lookup costs about as much as the object key it
@@ -82,9 +84,10 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
             // ApplySettings (on enable and on every graphics-settings change) zeroes the intensity and
             // only vanilla's update restores it, while the light is switched on; so a light is skipped
-            // only after one such update, and holds its last lit intensity instead of zero.
+            // only after one such update past its fade-in, and holds its last lit intensity instead of a dimmer one.
             Light light = __instance.m_light;
-            if (light != null && light.enabled) {
+            float settled = __instance.m_fadeInDuration + (__instance.m_smoothFlicker ? SmoothingSeconds : 0f);
+            if (light != null && light.enabled && __instance.m_time >= settled) {
                 anchor.m_lit = true;
                 Anchors[id] = anchor;
             }

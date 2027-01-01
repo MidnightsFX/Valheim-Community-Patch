@@ -105,7 +105,8 @@ namespace ValheimCommunityPatch {
         // By file as well as by instance: BepInEx sets Instance only once the plugin's Awake has
         // returned, and Awake is where most mods will call.
         private static PluginInfo PluginOf(Assembly assembly) {
-            string location = assembly.Location;
+            // Reading Location throws for an assembly built at run time.
+            string location = assembly.IsDynamic ? null : assembly.Location;
             foreach (PluginInfo info in Chainloader.PluginInfos.Values) {
                 bool sameFile = !string.IsNullOrEmpty(location)
                     && string.Equals(info.Location, location, StringComparison.OrdinalIgnoreCase);

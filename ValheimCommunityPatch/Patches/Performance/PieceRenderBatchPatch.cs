@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
 using BepInEx.Configuration;
 using HarmonyLib;
@@ -29,7 +28,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private const int SweepPerFrame = 40;
 
         internal static ConfigEntry<bool> Enabled;
-        internal static ConfigEntry<bool> Verify;
 
         // The only per-player switch among the performance fixes, because it changes how pieces are drawn.
         internal static void BindConfig() {
@@ -40,16 +38,17 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 new ConfigDescription(
                     "Draws the plain building pieces of each 16 m area as a few merged meshes, which makes big " +
                     "bases much faster to draw; can be switched while playing."));
-            Verify = ValConfig.BindServerConfig(
-                ValConfig.SectionDebug,
-                "Verify Building Render Batching",
-                false,
-                "Diagnostic. Checks a sample of merged pieces each second against their real state and logs any " +
-                "difference, plus a summary every 30 s.",
-                advanced: true);
+            FixRegistry.RecordToggle(typeof(PieceRenderBatchPatch), Enabled);
         }
 
-        private static readonly FixSwitch ApiSwitch = FixRegistry.SwitchOf(typeof(PieceRenderBatchPatch));
+        private static readonly FixSwitch ApiSwitch = CreateSwitch();
+
+        // At once rather than at the next frame, which has no hook of this fix left when the mod unloads.
+        private static FixSwitch CreateSwitch() {
+            FixSwitch fixSwitch = FixRegistry.SwitchOf(typeof(PieceRenderBatchPatch));
+            fixSwitch.TurnedOff += () => { if (_active) { End(); } };
+            return fixSwitch;
+        }
 
         private static readonly MethodInfo UpdateBlockMethod =
             AccessTools.DeclaredMethod(typeof(MaterialMan.PropertyContainer), "UpdateBlock");
@@ -91,10 +90,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static readonly Queue<KeyValuePair<WearNTear, float>> Queue = new Queue<KeyValuePair<WearNTear, float>>();
         private static readonly HashSet<int> Queued = new HashSet<int>();
         private static readonly HashSet<int> Released = new HashSet<int>();
-        private static readonly Dictionary<string, int> Rejects = new Dictionary<string, int>();
         private static int _sweep;
         private static float _sweepCredit;
-        private static int _adopted;
 
         // Stands down next to another mod that hides or merges piece renderers, or hooks a method this reads
         // or reproduces.
@@ -190,7 +187,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 return;
             }
             if (why != null) {
-                Count(why);
                 Released.Add(id);
                 return;
             }
@@ -199,7 +195,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             e.Index = All.Count;
             All.Add(e);
             Register(e);
-            _adopted++;
         }
 
         // Fills the entry and puts it in its cell; null when it is taken, else why not. PieceRenderTemplate
@@ -210,6 +205,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             string why = PieceRenderTemplate.Collect(e.W, e.Parts, e.Renderers, e.Groups);
             if (why != null) { return why; }
 
+            if (HasOwnBlock(e)) { return OwnBlock; }
             Props props = ReadProps(e.W);
             if (props.Unknown) { return "material values"; }
             if (props.Transient) {
@@ -251,8 +247,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         }
 
         // For good: the piece is drawn the game's way until it is destroyed.
-        private static void Release(PieceEntry e, string why) {
-            Count(why);
+        private static void Release(PieceEntry e) {
             _merge.Detach(e);
             if (e.W != null) { Released.Add(e.Id); }
             Forget(e);
@@ -272,7 +267,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             if (retry) {
                 Enqueue(e.W, Time.time + RetryTransient - AdoptAfter);
             } else {
-                Count(why);
                 Released.Add(e.Id);
             }
         }
@@ -285,11 +279,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             if (!ById.TryGetValue(id, out PieceEntry e)) { return; }
             _merge.Detach(e);
             Forget(e);
-        }
-
-        private static void Count(string why) {
-            Rejects.TryGetValue(why, out int n);
-            Rejects[why] = n + 1;
         }
 
         private static int Stage(WearNTear w) =>
@@ -321,6 +310,24 @@ namespace ValheimCommunityPatch.Patches.Performance {
             MaterialMan man = MaterialMan.instance;
             if (man == null || !man.m_blocks.TryGetValue(w.gameObject.GetInstanceID(), out MaterialMan.PropertyContainer c)) { return default; }
             return ReadProps(c.m_shaderProperties);
+        }
+
+        private const string OwnBlock = "material values of its own";
+
+        // The merge carries only what MaterialMan holds for the whole piece. A value written to one renderer, by a mod's
+        // own block or through a MaterialMan entry for part of the piece, would vanish from it.
+        private static bool HasOwnBlock(PieceEntry e) {
+            Dictionary<int, MaterialMan.PropertyContainer> blocks = MaterialMan.instance != null ? MaterialMan.instance.m_blocks : null;
+            Transform root = e.W.transform;
+            bool wholePiece = blocks != null && blocks.ContainsKey(root.gameObject.GetInstanceID());
+            foreach (MeshRenderer r in e.Renderers) {
+                if (r == null || !r.HasPropertyBlock()) { continue; }
+                if (!wholePiece) { return true; }
+                for (Transform t = r.transform; t != null && t != root; t = t.parent) {
+                    if (blocks.ContainsKey(t.gameObject.GetInstanceID())) { return true; }
+                }
+            }
+            return false;
         }
 
         // Hover highlight and Ashlands glow take a piece out of its mesh while they last; snow and Grausten's
@@ -365,7 +372,13 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
                 Props p = ReadProps(__instance.m_shaderProperties);
                 if (p.Unknown) {
-                    Release(e, "material values");
+                    Release(e);
+                    return;
+                }
+                if (e.W != null && MaterialMan.instance != null
+                    && (!MaterialMan.instance.m_blocks.TryGetValue(e.W.gameObject.GetInstanceID(), out MaterialMan.PropertyContainer own)
+                        || !ReferenceEquals(own, __instance))) {
+                    Release(e);
                     return;
                 }
                 if (p.Transient) {
@@ -467,12 +480,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             return false;
         }
 
-        private static double _frameMs;
-        private static double _worstFrameMs;
-        private static int _frames;
-        private static float _verifyAt;
-        private static float _summaryAt;
-
         [HarmonyPatch(typeof(MonoUpdaters), "LateUpdate")]
         internal static class DriverHook {
             // A finalizer, so it runs on frames where an object's late update throws, which skip postfixes.
@@ -497,10 +504,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
                     End();
                     _engaged = false;
                 }
-                double ms = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
-                _frameMs += ms;
-                _worstFrameMs = Math.Max(_worstFrameMs, ms);
-                _frames++;
             }
         }
 
@@ -512,7 +515,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
             PieceMeshCopy.Pump();
             foreach (PieceEntry e in _merge.Unreadable) {
-                if (e.Cell != null || e.InMesh) { Release(e, "unreadable mesh"); }
+                if (e.Cell != null || e.InMesh) { Release(e); }
             }
             _merge.Unreadable.Clear();
 
@@ -520,11 +523,9 @@ namespace ValheimCommunityPatch.Patches.Performance {
             _merge.Tick(Left);
             Sweep();
             _merge.Flush();
-
-            if (Verify.Value) { VerifyTick(); }
         }
 
-        // Catches what no hook sees: a renderer switched off or swapped by another mod.
+        // Catches what no hook sees: a renderer switched off, swapped or tinted by another mod.
         private static void Sweep() {
             _sweepCredit = Mathf.Min(_sweepCredit + SweepPerSecond * Time.unscaledDeltaTime, SweepPerFrame);
             int count = (int)_sweepCredit;
@@ -538,6 +539,10 @@ namespace ValheimCommunityPatch.Patches.Performance {
                     continue;
                 }
                 if (!e.Hidden) { continue; }
+                if (HasOwnBlock(e)) {
+                    Release(e);
+                    continue;
+                }
                 foreach (PiecePart p in e.Parts) {
                     MeshRenderer r = p.Renderer;
                     if (r == null || !r.gameObject.activeInHierarchy || !r.enabled) {
@@ -545,7 +550,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
                         break;
                     }
                     if (!r.forceRenderingOff) {
-                        Release(e, "shown by another mod");
+                        Release(e);
                         break;
                     }
                     if (p.Submesh == 0 && r.sharedMaterial != p.Material) {
@@ -554,53 +559,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
                     }
                 }
             }
-        }
-
-        private static readonly System.Random Sampler = new System.Random(1);
-
-        private static void VerifyTick() {
-            float now = Time.unscaledTime;
-            if (now >= _verifyAt && All.Count > 0) {
-                _verifyAt = now + 1f;
-                for (int i = 0; i < 64; i++) {
-                    PieceEntry e = All[Sampler.Next(All.Count)];
-                    string diff = Check(e);
-                    if (diff != null) { Logger.LogWarning($"{FixName} verify: {(e.W != null ? e.W.name : "?")}: {diff}"); }
-                }
-            }
-            if (now >= _summaryAt) {
-                _summaryAt = now + 30f;
-                Logger.LogInfo(
-                    $"{FixName}: {All.Count} pieces taken ({_adopted} adopted in all), {Queue.Count} queued, " +
-                    $"{_merge.Cells} cells, {_merge.MeshCount} meshes, {_merge.VertexCount} vertices, {_merge.BuildsDone} builds, " +
-                    $"{PieceMeshCopy.GpuReads} meshes read from the GPU ({PieceMeshCopy.Failures} failed); " +
-                    $"main thread {(_frames > 0 ? _frameMs / _frames : 0):F3} ms/frame, worst {_worstFrameMs:F1} ms, worst mesh {_merge.WorstApplyMs:F1} ms; " +
-                    "left alone: " + string.Join(", ", Rejects.OrderByDescending(kv => kv.Value).Take(12).Select(kv => $"{kv.Key} {kv.Value}")));
-                _frameMs = 0;
-                _worstFrameMs = 0;
-                _frames = 0;
-            }
-        }
-
-        private static string Check(PieceEntry e) {
-            if (e.W == null) { return "destroyed but still tracked"; }
-            if (e.Hidden != (e.InMesh && !e.Suspended)) { return $"hidden {e.Hidden} but in mesh {e.InMesh}, suspended {e.Suspended}"; }
-            if (e.Stage != Stage(e.W)) { return "health stage changed unseen"; }
-            foreach (PiecePart p in e.Parts) {
-                MeshRenderer r = p.Renderer;
-                if (r == null) { return "renderer destroyed"; }
-                if (e.Hidden && !r.forceRenderingOff) { return "renderer shown while merged"; }
-                if (!e.Hidden && r.forceRenderingOff) { return "renderer hidden while not merged"; }
-                Matrix4x4 now = r.localToWorldMatrix;
-                for (int k = 0; k < 16; k++) {
-                    if (Mathf.Abs(now[k] - p.LocalToWorld[k]) > 0.001f) { return "moved"; }
-                }
-            }
-            Props props = ReadProps(e.W);
-            if (!props.Transient && !props.Unknown && (props.UV != e.UVOffset || PieceMerge.SnowStep(props.Snow) != e.SnowBucket) && e.InMesh) {
-                return "material values changed unseen";
-            }
-            return null;
         }
     }
 }

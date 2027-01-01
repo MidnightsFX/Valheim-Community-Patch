@@ -1,5 +1,4 @@
 ﻿using System.Collections.Generic;
-using BepInEx.Configuration;
 using HarmonyLib;
 using UnityEngine;
 
@@ -11,18 +10,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
     [ModDisableable]
     [HarmonyPatch(typeof(Heightmap))]
     internal static class HeightmapLookupPatch {
-        internal static ConfigEntry<bool> Verify;
-
-        internal static void BindConfig() {
-            Verify = ValConfig.BindServerConfig(
-                ValConfig.SectionDebug,
-                "Verify Heightmap Registry",
-                false,
-                "Diagnostic. Runs vanilla's tile scan beside the registry on every terrain tile lookup, uses " +
-                "vanilla's answer and logs any real disagreement; costs the scan this fix saves.",
-                advanced: true);
-        }
-
         private struct Entry {
             public Heightmap m_hmap;
             public float m_cx;
@@ -44,7 +31,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
             "Heightmap registry",
             () => PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(Heightmap), "Awake"), typeof(AwakeHook))
                && PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(Heightmap), "OnDestroy"), typeof(DestroyHook))
-               && PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(Heightmap), nameof(Heightmap.Regenerate)), typeof(RegenerateHook)));
+               && PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(Heightmap), nameof(Heightmap.Regenerate)), typeof(RegenerateHook))
+               && PatchHelper.HasHook(AccessTools.PropertySetter(typeof(Heightmap), nameof(Heightmap.IsDistantLod)), typeof(DistantLodHook)));
 
         private static Entry MakeEntry(Heightmap hmap) {
             Vector3 position = hmap.transform.position;
@@ -108,31 +96,50 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
         }
 
+        private static void Register(Heightmap hmap) {
+            Entry entry = MakeEntry(hmap);
+            Registered.Add(entry);
+            FileByZone(entry);
+        }
+
+        private static void Unregister(Heightmap hmap) {
+            for (int i = 0; i < Registered.Count; i++) {
+                if (!ReferenceEquals(Registered[i].m_hmap, hmap)) { continue; }
+
+                Unfile(hmap, Registered[i].m_cx, Registered[i].m_cz);
+                Registered.RemoveAt(i);
+                return;
+            }
+        }
+
         // Mirrors vanilla's registration condition in Heightmap.Awake.
         [HarmonyPatch(typeof(Heightmap), "Awake")]
         internal static class AwakeHook {
             [HarmonyPostfix]
             private static void Postfix(Heightmap __instance) {
-                if (__instance.m_isDistantLod) { return; }
+                if (!__instance.m_isDistantLod) { Register(__instance); }
+            }
+        }
 
-                Entry entry = MakeEntry(__instance);
-                Registered.Add(entry);
-                FileByZone(entry);
+        // The distant terrain tiles are made as near ones and switched over, which takes them out of vanilla's list.
+        [HarmonyPatch(typeof(Heightmap), nameof(Heightmap.IsDistantLod), MethodType.Setter)]
+        internal static class DistantLodHook {
+            [HarmonyPrefix]
+            private static void Prefix(Heightmap __instance, out bool __state) => __state = __instance.m_isDistantLod;
+
+            [HarmonyPostfix]
+            private static void Postfix(Heightmap __instance, bool __state) {
+                if (__instance.m_isDistantLod == __state) { return; }
+
+                Unregister(__instance);
+                if (__state) { Register(__instance); }
             }
         }
 
         [HarmonyPatch(typeof(Heightmap), "OnDestroy")]
         internal static class DestroyHook {
             [HarmonyPostfix]
-            private static void Postfix(Heightmap __instance) {
-                for (int i = 0; i < Registered.Count; i++) {
-                    if (!ReferenceEquals(Registered[i].m_hmap, __instance)) { continue; }
-
-                    Unfile(__instance, Registered[i].m_cx, Registered[i].m_cz);
-                    Registered.RemoveAt(i);
-                    return;
-                }
-            }
+            private static void Postfix(Heightmap __instance) => Unregister(__instance);
         }
 
         // Zone heightmaps never move, so this is normally a no-op. It exists so that if anything
@@ -188,41 +195,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static bool FindHeightmapPrefix(Vector3 point, ref Heightmap __result) {
             if (ApiSwitch.Off || !Hooks.Healthy) { return true; }
 
-            Heightmap fast = FastFind(point);
-
-            if (Verify != null && Verify.Value) {
-                Heightmap vanilla = VanillaFind(point);
-
-                if (!ReferenceEquals(fast, vanilla)) {
-                    // Two maps that both contain the point is the shared-edge tie, not a defect.
-                    bool tie = fast != null && vanilla != null && fast.IsPointInside(point) && vanilla.IsPointInside(point);
-                    if (tie) {
-                        Logger.LogDebug($"Heightmap registry verify: shared-edge tie at {point}.");
-                    } else {
-                        Logger.LogError(
-                            $"Heightmap registry verify: DIVERGED at {point} (fast: " +
-                            $"{(fast == null ? "null" : fast.transform.position.ToString())}, vanilla: " +
-                            $"{(vanilla == null ? "null" : vanilla.transform.position.ToString())}). " +
-                            "Vanilla's result was used. Please report this - leave 'Verify Heightmap " +
-                            "Registry' on until it is understood, since the verify pass acts on " +
-                            "vanilla's answer.");
-                    }
-                }
-
-                __result = vanilla;
-                return false;
-            }
-
-            __result = fast;
+            __result = FastFind(point);
             return false;
-        }
-
-        private static Heightmap VanillaFind(Vector3 point) {
-            foreach (Heightmap heightmap in Heightmap.s_heightmaps) {
-                if (heightmap.IsPointInside(point)) { return heightmap; }
-            }
-
-            return null;
         }
 
         // The ClutterSystem hot path: the same inclusive bounds test and the same

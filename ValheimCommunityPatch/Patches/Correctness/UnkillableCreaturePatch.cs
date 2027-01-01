@@ -4,8 +4,8 @@ using HarmonyLib;
 using UnityEngine;
 
 namespace ValheimCommunityPatch.Patches.Correctness {
-    // A creature whose death fails to complete stays at zero health for good, and NaN health makes one unkillable too.
-    // Finalizes OnDeath, prefixes SetHealth against NaN, and a ZDOMan.Update scan finishes stuck deaths and NaN health.
+    // A creature whose death fails to complete stays at zero health for good; NaN or infinite health cannot be killed.
+    // Finalizes OnDeath, prefixes SetHealth against NaN, and a ZDOMan.Update scan finishes stuck deaths and broken health.
     // Stuck creatures die properly instead of ignoring every hit, mostly Deep North ones whose owner changed mid-death.
     [PatchSide(Side.Both)]
     [ModDisableable]
@@ -22,7 +22,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 FixName,
                 true,
                 "Finishes the death of a creature left alive at zero health, and puts a creature with NaN " +
-                "health back to full, instead of leaving either one unkillable.");
+                "or infinite health back to full, instead of leaving either one unkillable.");
         }
 
         private const float ScanIntervalSeconds = 1f;
@@ -38,7 +38,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             FixName,
             () => PatchHelper.HasHook(AccessTools.DeclaredMethod(typeof(Character), nameof(Character.OnDeath)), typeof(UnkillableCreaturePatch)));
 
-        private enum Repair { NaNHealth, CheckDeath, OnDeath }
+        private enum Repair { BrokenHealth, CheckDeath, OnDeath }
 
         private struct Pending {
             internal Character Character;
@@ -143,8 +143,9 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 if (Abandoned.Contains(character)) { continue; }
 
                 float health = character.GetHealth();
-                if (float.IsNaN(health)) {
-                    Queue.Add(new Pending { Character = character, Repair = Repair.NaNHealth });
+                // Infinite health on infinite max health is a mod's own choice.
+                if (float.IsNaN(health) || (float.IsPositiveInfinity(health) && !float.IsPositiveInfinity(character.GetMaxHealth()))) {
+                    Queue.Add(new Pending { Character = character, Repair = Repair.BrokenHealth });
                     continue;
                 }
 
@@ -193,7 +194,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
 
             try {
                 switch (pending.Repair) {
-                    case Repair.NaNHealth:
+                    case Repair.BrokenHealth:
                         RepairHealth(character);
                         break;
 
@@ -215,7 +216,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 }
             } catch (Exception ex) {
                 // OnDeath's own failures are reported by the finalizer.
-                if (pending.Repair == Repair.NaNHealth) {
+                if (pending.Repair == Repair.BrokenHealth) {
                     Logger.LogWarning($"{FixName}: could not repair {Utils.GetPrefabName(character.gameObject)}'s health: {ex.Message}");
                 } else if (Logger.DebugEnabled) {
                     Logger.LogDebug($"{FixName}: finishing {Utils.GetPrefabName(character.gameObject)}'s death threw: {ex.Message}");
@@ -235,12 +236,21 @@ namespace ValheimCommunityPatch.Patches.Correctness {
 
             if (!IsUsable(max)) {
                 Abandoned.Add(character);
-                Report(character, "has NaN health and no usable max health to restore it to; left it alone");
+                Report(character, "has NaN or infinite health and no usable max health to restore it to; left it alone");
                 return;
             }
 
+            // SetHealth skips a value equal to the last one it wrote, which is the max when the broken value came from
+            // somewhere else.
+            character.m_lastHealth = character.GetHealth();
             character.SetHealth(max);
-            Report(character, "had NaN health, which made it unkillable; reset it to max health");
+            Report(character, "had NaN or infinite health, which made it unkillable; reset it to max health");
+        }
+
+        internal static void OnWorldClosed() {
+            Seen.Clear();
+            Abandoned.Clear();
+            Queue.Clear();
         }
 
         private static bool IsUsable(float health) => health > 0f && !float.IsInfinity(health);

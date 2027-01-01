@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
-using BepInEx.Configuration;
 using HarmonyLib;
 using Unity.Collections;
 using UnityEngine;
@@ -18,18 +17,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
     [HarmonyPatch(typeof(Minimap), "Explore", typeof(Vector3), typeof(float))]
     internal static class MinimapFogUploadPatch {
         private const string FixName = "Fix Minimap Fog Upload";
-
-        internal static ConfigEntry<bool> Verify;
-
-        internal static void BindConfig() {
-            Verify = ValConfig.BindServerConfig(
-                ValConfig.SectionDebug,
-                "Verify Minimap Fog Upload",
-                false,
-                "Diagnostic. Reads each partial map fog upload back from the graphics card and logs any " +
-                "difference from what was sent; leave it off unless the map fog looks wrong.",
-                advanced: true);
-        }
 
         // The explore square is 2 * ceil(radius / pixelSize) + 1 pixels; vanilla's is about 19.
         private const int MaxStage = 256;
@@ -49,6 +36,18 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static Texture2D _checkedFog;
         private static bool _usable;
         private static int _bytesPerPixel;
+
+        // A failure can be the map's own, so the next world tries again.
+        [HarmonyPatch(typeof(Minimap), "OnDestroy")]
+        internal static class MapClosedHook {
+            [HarmonyPostfix]
+            private static void Postfix() {
+                _checkedFog = null;
+                _failed = false;
+                if (_stage != null) { UnityEngine.Object.Destroy(_stage); }
+                _stage = null;
+            }
+        }
 
         // Priority.Last: see ValheimCommunityPatch.ApplyPatches.
         [HarmonyTranspiler]
@@ -72,7 +71,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
 
             if (replaced != 1) {
-                PatchHelper.LogStandDown("Minimap.Explore", $"expected 1 fog texture Apply call, found {replaced}", original);
+                PatchHelper.LogStandDown("Minimap.Explore", $"expected 1 fog texture Apply call, found {replaced}", original, fix: typeof(MinimapFogUploadPatch));
                 return instructions;
             }
 
@@ -120,13 +119,11 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
                 _stage.Apply(false, false);
                 Graphics.CopyTexture(_stage, 0, 0, 0, 0, width, height, fog, 0, 0, x0, y0);
-
-                if (Verify != null && Verify.Value) { RequestCheck(fog, source, size, x0, y0, width, height); }
             } catch (Exception ex) {
                 _failed = true;
                 Logger.LogWarning(
                     $"{FixName}: a partial map fog upload failed, so the game's full upload is used for " +
-                    $"the rest of the session. {ex.GetType().Name}: {ex.Message}");
+                    $"the rest of this world's session. {ex.GetType().Name}: {ex.Message}");
                 fog.Apply();
             }
         }
@@ -188,47 +185,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             Logger.LogInfo($"{FixName}: a staging texture in the map fog's format is not available, so the " +
                            "game's full upload is used for the rest of the session.");
             return false;
-        }
-
-        private static int _checked;
-        private static int _diverged;
-
-        private static void RequestCheck(
-            Texture2D fog, NativeArray<byte> source, int size, int x0, int y0, int width, int height) {
-            if (!SystemInfo.supportsAsyncGPUReadback) { return; }
-
-            int rowBytes = width * _bytesPerPixel;
-            byte[] expected = new byte[rowBytes * height];
-            for (int row = 0; row < height; row++) {
-                NativeArray<byte>.Copy(source, ((y0 + row) * size + x0) * _bytesPerPixel, expected, row * rowBytes, rowBytes);
-            }
-
-            AsyncGPUReadback.Request(fog, 0, x0, width, y0, height, 0, 1, request => Compare(request, expected, x0, y0));
-        }
-
-        private static void Compare(AsyncGPUReadbackRequest request, byte[] expected, int x0, int y0) {
-            if (request.hasError) { return; }
-
-            NativeArray<byte> actual = request.GetData<byte>();
-            int mismatched = 0;
-            int length = Math.Min(actual.Length, expected.Length);
-            for (int i = 0; i < length; i++) {
-                if (actual[i] != expected[i]) { mismatched++; }
-            }
-
-            if (actual.Length != expected.Length) { mismatched += Math.Abs(actual.Length - expected.Length); }
-
-            _checked++;
-            if (mismatched > 0) {
-                _diverged++;
-                Logger.LogWarning(
-                    $"Map fog verify: the upload at ({x0}, {y0}) differs from the map's data in {mismatched} " +
-                    "byte(s). Please report this.");
-            }
-
-            if (_checked % 50 == 0) {
-                Logger.LogInfo($"Map fog verify: {_checked} upload(s) checked, {_diverged} differed.");
-            }
         }
     }
 }

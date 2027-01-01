@@ -50,12 +50,22 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         private const string QueryRpc = "VCP_LoadingQuery";
         private const string ConfirmedRpc = "VCP_LoadingConfirmed";
 
-        // Vanilla's own constants: the teleport's fade-and-move delay and its fixed arrival wait.
         private const float VanillaMoveDelay = 2f;
         private const float VanillaArrivalWait = 8f;
 
         // IsAreaReady's own neighborhood: the zone and the ring around it.
         private static readonly SimulationDistance AreaReadyDistance = new SimulationDistance(1, 0);
+
+        // A new zone has nothing to send, which reads as everything sent until it is generated.
+        private static bool AreaGenerated(Vector2s zone) {
+            for (int y = zone.y - 1; y <= zone.y + 1; y++) {
+                for (int x = zone.x - 1; x <= zone.x + 1; x++) {
+                    if (!ZoneSystem.instance.IsZoneGenerated(new Vector2s(x, y))) { return false; }
+                }
+            }
+
+            return true;
+        }
 
         // Registered on both sides for every connection; each handler checks its own role.
         // ZRpc.Register replaces an existing handler, and a peer without this mod drops all three
@@ -123,6 +133,16 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyPatch(typeof(ZDOMan), nameof(ZDOMan.Update))]
         private static void ZdoManUpdatePostfix(ZDOMan __instance) => Server.Evaluate(__instance);
 
+        // Before Fix Background Zone Pacing, which leaves a call alone once another prefix has answered it.
+        [HarmonyPrefix]
+        [HarmonyPatch(typeof(ZoneSystem), "CreateGhostZones")]
+        private static bool CreateGhostZonesPrefix(ZoneSystem __instance, ref bool __result, bool __runOriginal) {
+            if (!__runOriginal || Performance.ZoneGenPacingPatch.SkipRequested() || !Server.GenerateAwaited(__instance)) { return true; }
+
+            __result = true;
+            return false;
+        }
+
         private static class Server {
             // A query nobody is waiting on any more: longer than the longest client timeout (60 s).
             private const float QueryLifetime = 65f;
@@ -130,6 +150,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
 
             private sealed class Query {
                 public int Id;
+                public Vector3 Point;
                 public Vector2s Zone;
                 public float ReceivedAt;
             }
@@ -139,6 +160,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             private static readonly List<ZDO> SectorObjects = new List<ZDO>();
             private static ZNet _pendingFor;
             private static float _nextEvaluation;
+            private static int _generatedFrame;
 
             // Switched or turned off on the server: every connected client is told, so none waits out
             // its timeout on the next loading screen for an answer that will not come. A client that
@@ -177,7 +199,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 }
 
                 // One query per peer: a new destination replaces the old one.
-                Pending[peer.m_uid] = new Query { Id = id, Zone = zone, ReceivedAt = Time.unscaledTime };
+                Pending[peer.m_uid] = new Query { Id = id, Point = point, Zone = zone, ReceivedAt = Time.unscaledTime };
             }
 
             internal static void Evaluate(ZDOMan zdoMan) {
@@ -200,7 +222,8 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                         continue;
                     }
 
-                    if (!AllSent(zdoMan, zdoPeer, entry.Value.Zone, out int vouched)) { continue; }
+                    if (!AreaGenerated(entry.Value.Zone)) { continue; }
+                    if (!AllSent(zdoMan, zdoPeer, entry.Value, out int vouched)) { continue; }
 
                     ZPackage answer = new ZPackage();
                     answer.Write(Protocol);
@@ -221,16 +244,17 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             // revision, and network mods park updates by faking the revision but never hold back a
             // first copy. Default and Prioritized objects are left out on purpose: the server sends
             // them only after every Solid object in the player's whole area, and items or creatures
-            // appearing after arrival are ordinary pop-in.
-            private static bool AllSent(ZDOMan zdoMan, ZDOMan.ZDOPeer zdoPeer, Vector2s zone, out int vouched) {
+            // appearing after arrival are ordinary pop-in. The bed being respawned at is not: a mod's bed
+            // may be a Default object, and the game forgets a spawn point it finds no bed at.
+            private static bool AllSent(ZDOMan zdoMan, ZDOMan.ZDOPeer zdoPeer, Query query, out int vouched) {
                 SectorObjects.Clear();
-                zdoMan.FindSectorObjects(zone, AreaReadyDistance, SectorObjects);
+                zdoMan.FindSectorObjects(query.Zone, AreaReadyDistance, SectorObjects);
 
                 bool allSent = true;
                 vouched = 0;
                 for (int i = 0; i < SectorObjects.Count; i++) {
                     ZDO zdo = SectorObjects[i];
-                    if (zdo.Type < ZDO.ObjectType.Solid) { continue; }
+                    if (zdo.Type < ZDO.ObjectType.Solid && !IsBedAt(zdo, query.Point)) { continue; }
                     if (!zdoPeer.m_zdos.ContainsKey(zdo.m_uid)) {
                         allSent = false;
                         break;
@@ -241,6 +265,44 @@ namespace ValheimCommunityPatch.Patches.Correctness {
 
                 SectorObjects.Clear();
                 return allSent;
+            }
+
+            // The game generates the land around a player row by row, which leaves the ground they arrive on until
+            // half the ring is done. One zone a frame, in place of one the caller would have generated.
+            internal static bool GenerateAwaited(ZoneSystem zoneSystem) {
+                if (Pending.Count == 0 || !IsOn || Time.frameCount == _generatedFrame) { return false; }
+
+                foreach (Query query in Pending.Values) {
+                    Vector2s center = query.Zone;
+                    if (GenerateZone(zoneSystem, center)) { return true; }
+
+                    for (int y = center.y - 1; y <= center.y + 1; y++) {
+                        for (int x = center.x - 1; x <= center.x + 1; x++) {
+                            if (GenerateZone(zoneSystem, new Vector2s(x, y))) { return true; }
+                        }
+                    }
+                }
+
+                return false;
+            }
+
+            private static bool GenerateZone(ZoneSystem zoneSystem, Vector2s zone) {
+                if (zoneSystem.IsZoneGenerated(zone) || !zoneSystem.SpawnZone(zone, ZoneSystem.SpawnMode.Ghost, out GameObject _)) {
+                    return false;
+                }
+
+                _generatedFrame = Time.frameCount;
+                return true;
+            }
+
+            // The reach of the game's own FindBedNearby.
+            private const float BedReach = 5f;
+
+            private static bool IsBedAt(ZDO zdo, Vector3 point) {
+                if ((zdo.GetPosition() - point).sqrMagnitude > BedReach * BedReach) { return false; }
+
+                GameObject prefab = ZNetScene.instance.GetPrefab(zdo.GetPrefab());
+                return prefab != null && prefab.GetComponentInChildren<Bed>(true) != null;
             }
 
             private static ZDOMan.ZDOPeer FindPeer(ZDOMan zdoMan, long uid) {
@@ -263,7 +325,6 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             private static bool _helloSent;
             private static bool _serverConfirms;
 
-            // The one destination currently being waited on.
             private static bool _haveQuery;
             private static Vector2s _queryZone;
             private static int _queryId;
@@ -308,15 +369,14 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                     $"Loading destination confirmed by the server after {(Time.unscaledTime - _querySentAt) * 1000f:0} ms.");
             }
 
-            // A host holds every object itself, so IsAreaReady is the whole answer there.
-            internal static bool HostDecides() {
+            // A host holds every object itself, so once the land there exists IsAreaReady is the whole answer.
+            private static bool HostDecides(Vector3 point) {
                 if (!IsOn) { return false; }
 
                 ZNet net = ZNet.instance;
-                return net != null && net.IsServer();
+                return net != null && net.IsServer() && AreaGenerated(ZoneSystem.GetZone(point));
             }
 
-            // Whether the wait for this destination is decided by the server's confirmation.
             internal static bool Confirms(Vector3 point) {
                 if (!IsOn) { return false; }
 
@@ -368,13 +428,13 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 server.m_rpc.Invoke(QueryRpc, query);
             }
 
-            // True while the server has not yet vouched for this destination and the timeout has
-            // not run out. Read by Fix Lost Bed Spawn Point as well.
+            // True while the server has been asked about this destination, has not vouched for it, and the
+            // timeout has not run out. Fix Lost Bed Spawn Point reads it too, where no question was sent if
+            // another mod's rewrite of FindSpawnPoint kept this fix out.
             internal static bool AwaitingConfirmation(Vector3 point) {
                 if (!Confirms(point)) { return false; }
 
-                if (!_haveQuery || ZoneSystem.GetZone(point) != _queryZone) { return true; }
-                if (_queryConfirmed) { return false; }
+                if (!_haveQuery || _queryConfirmed || ZoneSystem.GetZone(point) != _queryZone) { return false; }
 
                 return Time.unscaledTime - _querySentAt <= ConfirmationTimeout.Value;
             }
@@ -403,7 +463,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             // Replaces the 8 s constant in UpdateTeleport. 2 s is vanilla's own fade-and-move
             // delay, so returning it leaves IsAreaReady and the floor check as the only gate.
             internal static float ArrivalMinimum(Player player) {
-                if (HostDecides() || Confirms(player.m_teleportTargetPos)) { return VanillaMoveDelay; }
+                if (HostDecides(player.m_teleportTargetPos) || Confirms(player.m_teleportTargetPos)) { return VanillaMoveDelay; }
 
                 return VanillaArrivalWait;
             }
@@ -411,8 +471,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             // Replaces both reads of m_respawnLoadDuration in FindSpawnPoint. Otherwise the field's
             // own value, so another mod's change to it still applies.
             internal static float RespawnMinimum(Game game) {
-                if (HostDecides()) { return 0f; }
-                if (TryGetRespawnPoint(game, out Vector3 point) && Confirms(point)) { return 0f; }
+                if (TryGetRespawnPoint(game, out Vector3 point) && (HostDecides(point) || Confirms(point))) { return 0f; }
 
                 return game.m_respawnLoadDuration;
             }
@@ -497,8 +556,6 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                     return instructions;
                 }
 
-                // The constant becomes "ldarg.0; call ArrivalMinimum", keeping any label on the first
-                // instruction.
                 for (int i = 0; i < codes.Count; i++) {
                     if (!IsArrivalWait(codes[i])) { continue; }
 
@@ -538,8 +595,6 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                     instructions, IsAreaReadyMethod, ConfirmedAreaReadyMethod, "Game.FindSpawnPoint", expected: 3, patched: original);
                 if (ReferenceEquals(swapped, instructions)) { return instructions; }
 
-                // "ldarg.0; ldfld m_respawnLoadDuration" becomes "ldarg.0; call RespawnMinimum(Game)":
-                // the same stack in and out.
                 List<CodeInstruction> codes = PatchHelper.Copy(swapped);
                 int found = 0;
                 for (int i = 0; i < codes.Count; i++) {

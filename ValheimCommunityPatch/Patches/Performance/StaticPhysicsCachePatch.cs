@@ -93,7 +93,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
         }
 
         private static bool GroundHeight(Vector3 position, out float height) {
-            if (UseHeightmapData == null || !UseHeightmapData.Value) {
+            // HearthBelow digs with collision meshes of its own, which the height data knows nothing about.
+            if (UseHeightmapData == null || !UseHeightmapData.Value || HearthBelowCompat.Loaded) {
                 return ZoneSystem.instance.GetGroundHeight(position, out height);
             }
 

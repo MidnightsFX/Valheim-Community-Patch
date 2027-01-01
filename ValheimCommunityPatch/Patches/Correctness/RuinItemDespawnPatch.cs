@@ -20,7 +20,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 "Fix Ruin Item Despawn",
                 true,
                 "Lets dropped items despawn in Ashlands ruins as they do anywhere else, while items near a base " +
-                "built in a ruin still stay; turning it on needs a game restart.");
+                "built in a ruin still stay.");
         }
 
         private static readonly MethodInfo LookupMethod = AccessTools.Method(typeof(EffectArea), nameof(EffectArea.IsPointInsideArea));
@@ -51,9 +51,9 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyPriority(Priority.Last)]
         [HarmonyPatch("IsInsideBase")]
         private static IEnumerable<CodeInstruction> IsInsideBaseTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
-            if (Enabled == null || !Enabled.Value) { return instructions; }
-
-            return PatchHelper.ReplaceCalls(instructions, LookupMethod, FindBaseAreaMethod, "ItemDrop.IsInsideBase", expected: 1, patched: original);
+            return PatchHelper.ReplaceCalls(
+                instructions, LookupMethod, FindBaseAreaMethod, "ItemDrop.IsInsideBase", expected: 1, patched: original,
+                fix: typeof(RuinItemDespawnPatch));
         }
     }
 }

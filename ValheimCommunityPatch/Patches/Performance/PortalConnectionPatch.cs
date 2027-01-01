@@ -5,7 +5,7 @@ using HarmonyLib;
 
 namespace ValheimCommunityPatch.Patches.Performance {
     // Fix Portal Connection Scan: Game.ConnectPortals rescans every portal for each unconnected one every 5 s, forever.
-    // Prefixes ConnectPortals with one pass that buckets unconnected portals by tag and pairs each bucket in list order.
+    // Prefixes ConnectPortals with one pass that buckets unconnected portals by tag and links pairs with SetConnection.
     // Portal pairing costs the server one linear pass, however many portals the world holds.
     // Provenance: ComfyMods/BetterServerPortals (GPL-3.0, redseiko), without its random-portal feature.
     [PatchSide(Side.Server)]
@@ -14,7 +14,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
     internal static class PortalConnectionPatch {
         private static readonly Dictionary<string, List<ZDO>> UnconnectedByTag = new Dictionary<string, List<ZDO>>();
         private static readonly Stack<List<ZDO>> ListPool = new Stack<List<ZDO>>();
-        private static readonly HashSet<ZDOID> ToForceSend = new HashSet<ZDOID>();
 
         private static Game _checkedFor;
         private static bool _standDown;
@@ -31,13 +30,18 @@ namespace ValheimCommunityPatch.Patches.Performance {
             ZDOMan zdoMan = ZDOMan.instance;
             if (zdoMan == null) { return true; }
 
-            // Vanilla's first act, kept: this pass writes both sides itself and never defers,
-            // so the set stays empty, but another mod's deferred pair would otherwise be stranded.
+            // A portal removed since the last pass leaves its pooled ZDO here, perhaps as another object by now.
+            __instance.m_currentlyConnectingPortals.RemoveAll(IsStale);
             __instance.ClearCurrentlyConnectingPortals();
 
-            ConnectPortals(zdoMan);
+            ConnectPortals(__instance, zdoMan);
             return false;
         }
+
+        private static bool IsStale(Game.ConnectingPortals pair) => !IsPortal(pair.PortalA) || !IsPortal(pair.PortalB);
+
+        private static bool IsPortal(ZDO zdo) =>
+            ReferenceEquals(ZDOMan.instance.GetZDO(zdo.m_uid), zdo) && Game.instance.PortalPrefabHash.Contains(zdo.GetPrefab());
 
         // A replacement would silently skip another mod's pairing rules (ZenPortal keeps untagged
         // portals apart and allows one pair per tag), so vanilla's pass runs when any mod patches
@@ -51,13 +55,10 @@ namespace ValheimCommunityPatch.Patches.Performance {
             SortedSet<string> owners = new SortedSet<string>(StringComparer.Ordinal);
             AddOtherOwners(AccessTools.DeclaredMethod(typeof(Game), nameof(Game.ConnectPortals)), owners, transpilersOnly: true);
 
-            // What vanilla's pass calls and this one does not.
             AddOtherOwners(AccessTools.DeclaredMethod(typeof(ZDOMan), nameof(ZDOMan.GetPortalList)), owners);
             AddOtherOwners(AccessTools.DeclaredMethod(typeof(Game), nameof(Game.FindRandomUnconnectedPortal)), owners);
             AddOtherOwners(AccessTools.DeclaredMethod(typeof(Game), nameof(Game.IsCurrentlyConnectingPortal)), owners);
             AddOtherOwners(AccessTools.DeclaredMethod(typeof(Game), nameof(Game.AddToCurrentlyConnectingPortals)), owners);
-            AddOtherOwners(AccessTools.DeclaredMethod(
-                typeof(Game), nameof(Game.SetConnection), new[] { typeof(ZDO), typeof(ZDOID), typeof(bool) }), owners);
 
             _standDown = owners.Count > 0;
             if (_standDown) {
@@ -87,13 +88,11 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
         }
 
-        private static void ConnectPortals(ZDOMan zdoMan) {
-            long sessionId = ZDOMan.GetSessionID();
+        private static void ConnectPortals(Game game, ZDOMan zdoMan) {
             ClearCaches();
 
-            CollectUnconnected(zdoMan, sessionId);
-            int connected = PairByTag(sessionId);
-            FlushForceSend(zdoMan);
+            CollectUnconnected(game, zdoMan);
+            int connected = PairByTag(game);
 
             ClearCaches();
 
@@ -102,10 +101,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
         }
 
-        // Pass 1: validate every existing connection and bucket everything still unconnected.
-        // Iterates the sector-keyed buckets directly rather than ZDOMan.GetPortalList(), which
-        // allocates a flat copy of every portal on the world each call.
-        private static void CollectUnconnected(ZDOMan zdoMan, long sessionId) {
+        // Reads m_portalObjects because ZDOMan.GetPortalList copies every portal in the world on each call.
+        private static void CollectUnconnected(Game game, ZDOMan zdoMan) {
             foreach (KeyValuePair<ZoneSystem.SectorIndex, List<ZDO>> sector in zdoMan.m_portalObjects) {
                 List<ZDO> portals = sector.Value;
                 if (portals == null) { continue; }
@@ -127,7 +124,9 @@ namespace ValheimCommunityPatch.Patches.Performance {
                             continue;
                         }
 
-                        Disconnect(portal, sessionId);
+                        // A connected owner is asked to clear its portal, which can pair again once it has.
+                        game.SetConnection(portal, ZDOID.None);
+                        if (!IsUnconnected(portal)) { continue; }
                     }
 
                     Bucket(tag).Add(portal);
@@ -135,14 +134,13 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
         }
 
-        // Pass 2: pair each tag's portals two at a time. An odd one out stays unconnected.
-        private static int PairByTag(long sessionId) {
+        private static int PairByTag(Game game) {
             int connected = 0;
 
             foreach (KeyValuePair<string, List<ZDO>> group in UnconnectedByTag) {
                 List<ZDO> candidates = group.Value;
                 for (int i = 0; i + 1 < candidates.Count; i += 2) {
-                    Connect(candidates[i], candidates[i + 1], sessionId);
+                    Connect(game, candidates[i], candidates[i + 1]);
                     connected++;
                 }
             }
@@ -158,32 +156,18 @@ namespace ValheimCommunityPatch.Patches.Performance {
             return list;
         }
 
-        // UpdateConnection rather than SetConnection: it only rewrites an existing record, so
-        // clearing a portal that never had one does not create an empty entry.
-        private static void Disconnect(ZDO portal, long sessionId) {
-            portal.SetOwner(sessionId);
-            portal.UpdateConnection(ZDOExtraData.ConnectionType.Portal, ZDOID.None);
-            ToForceSend.Add(portal.m_uid);
+        // The game's own SetConnection asks a connected owner to write its portal. Taking ownership here instead
+        // would drop the tag edit or removal that player makes before the server hands the portal back.
+        private static void Connect(Game game, ZDO a, ZDO b) {
+            game.SetConnection(a, b.m_uid);
+            game.SetConnection(b, a.m_uid);
+
+            // The next pass forces a link its owner did not write.
+            if (IsUnconnected(a) || IsUnconnected(b)) { game.AddToCurrentlyConnectingPortals(a, b); }
         }
 
-        private static void Connect(ZDO a, ZDO b, long sessionId) {
-            a.SetOwner(sessionId);
-            b.SetOwner(sessionId);
-            a.SetConnection(ZDOExtraData.ConnectionType.Portal, b.m_uid);
-            b.SetConnection(ZDOExtraData.ConnectionType.Portal, a.m_uid);
-            ToForceSend.Add(a.m_uid);
-            ToForceSend.Add(b.m_uid);
-        }
-
-        // Pass 3: one set union per peer instead of vanilla's per-ZDO loop over every peer.
-        private static void FlushForceSend(ZDOMan zdoMan) {
-            if (ToForceSend.Count == 0) { return; }
-
-            List<ZDOMan.ZDOPeer> peers = zdoMan.m_peers;
-            for (int i = 0; i < peers.Count; i++) {
-                peers[i].m_forceSend.UnionWith(ToForceSend);
-            }
-        }
+        private static bool IsUnconnected(ZDO portal) =>
+            portal.GetConnectionZDOID(ZDOExtraData.ConnectionType.Portal).IsNone();
 
         private static void ClearCaches() {
             foreach (KeyValuePair<string, List<ZDO>> group in UnconnectedByTag) {
@@ -192,7 +176,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
 
             UnconnectedByTag.Clear();
-            ToForceSend.Clear();
         }
     }
 }

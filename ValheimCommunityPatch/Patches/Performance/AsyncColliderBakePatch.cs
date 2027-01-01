@@ -21,6 +21,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
             // The sharedMesh assignment only reuses a bake made with matching options; the
             // parameterless BakeMesh uses Unity's defaults, which differ, and would re-cook.
             public MeshColliderCookingOptions m_options;
+            // The collider has no shape yet, so nothing on this ground has anything to stand on until the bake lands.
+            public bool m_first;
             public volatile bool m_done;
         }
 
@@ -74,6 +76,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 _deferContext =
                     mode == ZoneSystem.SpawnMode.Client
                     && Player.m_localPlayer != null
+                    // The loading screen hides the cost, and the player lands on whatever collider is there.
+                    && !Player.m_localPlayer.IsTeleporting()
                     && ZNet.instance != null
                     && zoneID != ZoneSystem.GetZone(ZNet.instance.GetReferencePosition());
             }
@@ -142,6 +146,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 m_mesh = mesh,
                 m_meshId = mesh.GetInstanceID(),
                 m_options = __state.cookingOptions,
+                m_first = __state.sharedMesh == null,
             };
             Pending.Add(bake);
 
@@ -189,6 +194,23 @@ namespace ValheimCommunityPatch.Patches.Performance {
                     if (!bake.m_done) { continue; }
 
                     Pending.RemoveAt(i);
+                    Assign(bake);
+                }
+            }
+        }
+
+        // Creatures and items spawned on new ground would fall through it, so a first bake lands before the next physics
+        // step. By then the worker has usually finished, and what is left is the cheap assignment.
+        [HarmonyPatch(typeof(MonoUpdaters), "FixedUpdate")]
+        internal static class FirstBakeHook {
+            [HarmonyPrefix]
+            private static void Prefix() {
+                for (int i = Pending.Count - 1; i >= 0; i--) {
+                    PendingBake bake = Pending[i];
+                    if (!bake.m_first) { continue; }
+
+                    Pending.RemoveAt(i);
+                    WaitOut(bake);
                     Assign(bake);
                 }
             }

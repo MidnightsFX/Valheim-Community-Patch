@@ -23,6 +23,8 @@ namespace ValheimCommunityPatch.Patches.Correctness {
 
         private static Container _lastContainer;
 
+        internal static void OnWorldClosed() => _lastContainer = null;
+
         [HarmonyPrefix]
         [HarmonyPatch(nameof(InventoryGui.Show))]
         private static void ShowPrefix(InventoryGui __instance, Container container) {

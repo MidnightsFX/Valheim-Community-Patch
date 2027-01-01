@@ -24,12 +24,8 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                 "Makes the ground on both sides of a zone border meet at the same height, closing cracks along " +
                 "the 64 m zone line; the saved terrain is not changed.");
 
-            // Rebuild what is loaded so the change shows at once; each rebuild records or drops the mean.
-            Enabled.SettingChanged += (sender, args) => {
-                foreach (Heightmap hmap in Heightmap.GetAllHeightmaps()) {
-                    if (hmap != null && !hmap.IsDistantLod) { hmap.Poke(1); }
-                }
-            };
+            // Each rebuild records or drops the mean.
+            Enabled.SettingChanged += (sender, args) => HeightmapSampling.RebuildLoaded();
         }
 
         // A border vertex off the mean by more than this has its zone rebuilt.

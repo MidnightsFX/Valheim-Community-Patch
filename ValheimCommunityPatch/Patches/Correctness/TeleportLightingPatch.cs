@@ -43,6 +43,14 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             ReflectionProbeRender.Clear();
         }
 
+        [HarmonyPostfix]
+        [HarmonyPatch("OnDestroy")]
+        private static void OnDestroyPostfix() {
+            _tracked = null;
+            Reset();
+            LightningFlashLightingPatch.Reset();
+        }
+
         // Where Player.LateUpdate puts the reference position at the end of this frame. Until then it
         // can still hold the spot a teleport moved the player away from.
         private static Vector3 ReferencePosition(ZNet znet) {

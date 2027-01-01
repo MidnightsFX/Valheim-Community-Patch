@@ -28,10 +28,6 @@ namespace ValheimCommunityPatch {
         // for memory a long-running server never otherwise gets back, the operator's call to make.
         public const string SectionServerMemory = "Fixes - Server Memory";
 
-        // Verify toggles and other diagnostics. Kept apart from the fixes so nobody mistakes them
-        // for one: each deliberately costs the work its fix exists to avoid.
-        public const string SectionDebug = "Debug";
-
         /// <summary>Binds every entry, then writes the file once.</summary>
         internal static void Bind(ConfigFile file) {
             cfg = file;
@@ -63,39 +59,25 @@ namespace ValheimCommunityPatch {
         }
 
         // Each fix binds its own entries here: correctness and terrain fixes their toggle,
-        // performance fixes their tuning and Verify entries. Fixes with nothing to configure
-        // bind nothing.
+        // performance fixes their tuning. Fixes with nothing to configure bind nothing.
         private static readonly Action[] FixBinders = {
-            TeardownHooks.BindConfig,
-            Patches.Performance.OrphanZdoIndexPatch.BindConfig,
-            Patches.Performance.ZdoPrefabIndexPatch.BindConfig,
-            Patches.Performance.HeightmapLookupPatch.BindConfig,
             Patches.Performance.StaticPhysicsCachePatch.BindConfig,
             Patches.Performance.ClutterRebuildCapPatch.BindConfig,
-            Patches.Performance.GrassBuildThreadPatch.BindConfig,
             Patches.Performance.HeightmapBuilderThroughputPatch.BindConfig,
             Patches.Performance.ZoneGenPacingPatch.BindConfig,
             Patches.Performance.LoadingZoneCadencePatch.BindConfig,
             Patches.Performance.LocationSpawnPacingPatch.BindConfig,
             Patches.Performance.DungeonRoomSpreadPatch.BindConfig,
-            Patches.Performance.GhostDungeonStandInPatch.BindConfig,
             Patches.Performance.LocationRoomPreloadPatch.BindConfig,
-            Patches.Performance.ModelTemplatePatch.BindConfig,
-            Patches.Performance.MinimapFogUploadPatch.BindConfig,
             Patches.Performance.TerrainLodSpreadPatch.BindConfig,
-            Patches.Performance.WearSupportLookupPatch.BindConfig,
-            Patches.Performance.SceneIdleSkipPatch.BindConfig,
             Patches.Performance.LightCostPatch.BindConfig,
             Patches.Performance.PieceRenderBatchPatch.BindConfig,
             Patches.Performance.RemoveSweepPacingPatch.BindConfig,
             Patches.Performance.SpawnQueueCachePatch.BindConfig,
-            Patches.Performance.SectorInstanceIndexPatch.BindConfig,
             Patches.Performance.SupportSleepPatch.BindConfig,
             Patches.Performance.ZoneDiffRemovalPatch.BindConfig,
             Patches.Performance.DeadZdoEvictPatch.BindConfig,
             Patches.Performance.ZdoDataPoolTrimPatch.BindConfig,
-            Patches.Performance.ZdoMemoryStats.BindConfig,
-            Patches.Performance.WorldGenTimingStats.BindConfig,
             Patches.Performance.CreatureSyncDeadbandPatch.BindConfig,
             Patches.Performance.CreatureCrowdPatch.BindConfig,
             Patches.Performance.PortalPrefetchPatch.BindConfig,
@@ -171,6 +153,8 @@ namespace ValheimCommunityPatch {
             Patches.Correctness.MiscountedStatsPatch.BindConfig,
             Patches.Correctness.ExploreDirectionPatch.BindConfig,
             Patches.Correctness.StatCreditPatch.BindConfig,
+            Patches.Correctness.WorldSaveProtectionPatch.BindConfig,
+            Patches.Correctness.BackupRestorePatch.BindConfig,
             Patches.Terrain.SeamlessNormalsPatch.BindConfig,
             Patches.Terrain.PaintSeamReconcilePatch.BindConfig,
             Patches.Terrain.HeightSeamReconcilePatch.BindConfig,

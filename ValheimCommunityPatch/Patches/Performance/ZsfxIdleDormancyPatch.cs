@@ -104,20 +104,16 @@ namespace ValheimCommunityPatch.Patches.Performance {
             [HarmonyPostfix]
             [HarmonyPatch("Shutdown")]
             private static void ShutdownPostfix() {
-                Sleepers.Clear();
-                WatchdogWakes.Clear();
+                // A sound outside the scene's objects, such as the interface's, outlives the world.
+                RestoreAll();
                 _nextWatchdog = 0f;
             }
         }
 
-        /// <summary>
-        /// Returns every sleeper to the vanilla updater list. Called when the mod unpatches itself,
-        /// so an unpatched session is not left with silently frozen sounds.
-        /// </summary>
-        internal static void RestoreAll() {
+        private static void RestoreAll() {
             foreach (KeyValuePair<int, ZSFX> entry in Sleepers) {
                 ZSFX sfx = entry.Value;
-                if (sfx != null) { ZSFX.Instances.Add(sfx); }
+                if (sfx != null && sfx.isActiveAndEnabled) { ZSFX.Instances.Add(sfx); }
             }
 
             Sleepers.Clear();

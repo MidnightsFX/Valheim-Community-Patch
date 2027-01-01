@@ -3,7 +3,6 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Reflection;
-using BepInEx.Configuration;
 using HarmonyLib;
 using SoftReferenceableAssets;
 using UnityEngine;
@@ -18,18 +17,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
     [HarmonyPatch(typeof(ZoneSystem), "SpawnLocation")]
     internal static class ModelTemplatePatch {
         private const string FixName = "Fix Location Model Placeholders";
-
-        internal static ConfigEntry<bool> Verify;
-
-        internal static void BindConfig() {
-            Verify = ValConfig.BindServerConfig(
-                ValConfig.SectionDebug,
-                "Verify Location Model Templates",
-                false,
-                "Diagnostic. Builds each location and dungeon room model both ways, uses the game's, and logs " +
-                "any difference or reference to a left-out object; costs the clone this fix saves.",
-                advanced: true);
-        }
 
         // A template is worth building for a prefab used at least this often, whose dead copies
         // are at least this many objects and this share of the model.
@@ -89,8 +76,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             Template template = Use(asset, prefab);
             if (!template.Ready || template.Root == null) { return Vanilla(prefab, position, rotation, parent); }
 
-            if (Verify != null && Verify.Value) { return VerifiedVanilla(template, prefab, position, rotation, parent); }
-
             return CloneTemplate(template, prefab, position, rotation, parent);
         }
 
@@ -148,8 +133,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             return template;
         }
 
-        // Internal so 'Log World Generation Timings' can time it.
-        internal static GameObject CloneTemplate(Template template, SoftReference<GameObject> prefab, Vector3 position, Quaternion rotation, Transform parent) {
+        private static GameObject CloneTemplate(Template template, SoftReference<GameObject> prefab, Vector3 position, Quaternion rotation, Transform parent) {
             // The reference the game's clone takes, handed to the model as it does.
             if (prefab.Load() != LoadResult.Succeeded) {
                 prefab.Release();
@@ -188,9 +172,9 @@ namespace ValheimCommunityPatch.Patches.Performance {
             private static void Postfix() {
                 if (Templates.Count == 0) { return; }
 
-                // Turned off: every template goes now, during play, as Sweep would drop it.
+                // Dropped here rather than as the fix is turned off, which can happen while a template is being cloned.
                 if (ApiSwitch.Off) {
-                    foreach (Template template in new List<Template>(Templates.Values)) { Drop(template); }
+                    DropAll();
                     return;
                 }
 
@@ -411,8 +395,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 $"object(s) per model instead of {template.TotalObjects}, {template.Placeholders} of them networked placeholders " +
                 $"kept because the model refers to them. Built with a {template.CloneTicks * 1000.0 / Stopwatch.Frequency:0.0} ms " +
                 $"clone and {template.PlanTicks * 1000.0 / Stopwatch.Frequency:0.0} ms of planning, stripped over {template.StripFrames} frame(s).");
-
-            if (Verify != null && Verify.Value) { ReportDangling(template); }
         }
 
         private static void EvictIfFull() {
@@ -443,6 +425,10 @@ namespace ValheimCommunityPatch.Patches.Performance {
         // on the way out of the game: that starts an asynchronous asset bundle unload during the
         // game's own quit, which crashed it.
         private static readonly List<SoftReference<GameObject>> ReleaseLater = new List<SoftReference<GameObject>>();
+
+        internal static void DropAll() {
+            foreach (Template template in new List<Template>(Templates.Values)) { Drop(template); }
+        }
 
         private static void Drop(Template template, bool release = true) {
             if (_building == template) { _building = null; }
@@ -486,117 +472,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             private static void Postfix() {
                 foreach (SoftReference<GameObject> prefab in ReleaseLater) { prefab.Release(); }
                 ReleaseLater.Clear();
-            }
-        }
-
-        private const int MaxDifferencesLogged = 5;
-
-        private static GameObject VerifiedVanilla(Template template, SoftReference<GameObject> prefab, Vector3 position, Quaternion rotation, Transform parent) {
-            Mirror(template);
-
-            // Cloned under the switched-off holder, so it wakes nothing, then compared and dropped.
-            GameObject check = Object.Instantiate(template.Root, _holder.transform);
-            GameObject model = Vanilla(prefab, position, rotation, parent);
-
-            if (model != null) {
-                List<string> differences = new List<string>();
-                Compare(template, template.Asset.transform, model.transform, check.transform, root: true, differences);
-
-                if (differences.Count == 0) {
-                    Logger.LogInfo($"{FixName}: {template.Asset.name}: template model verified against the game's, no differences.");
-                } else {
-                    Logger.LogWarning(
-                        $"{FixName}: {template.Asset.name}: template model differs from the game's: " +
-                        string.Join("; ", differences) + (differences.Count >= MaxDifferencesLogged ? "; ..." : "") + ".");
-                }
-            }
-
-            Object.DestroyImmediate(check);
-            return model;
-        }
-
-        // Children are matched through the prefab, whose shape the game's model shares; scripts
-        // waking in the game's model may append children of their own, which are not compared.
-        private static void Compare(Template template, Transform asset, Transform model, Transform check, bool root, List<string> differences) {
-            if (differences.Count >= MaxDifferencesLogged) { return; }
-
-            string path = asset.name;
-            if (model.gameObject.activeSelf != check.gameObject.activeSelf) {
-                differences.Add($"'{path}' is {(model.gameObject.activeSelf ? "on" : "off")} in the game's model");
-            }
-
-            if (!root && (Vector3.Distance(model.localPosition, check.localPosition) > 0.001f ||
-                          Quaternion.Angle(model.localRotation, check.localRotation) > 0.01f)) {
-                differences.Add($"'{path}' is placed differently");
-            }
-
-            if (Vector3.Distance(model.localScale, check.localScale) > 0.001f) { differences.Add($"'{path}' is scaled differently"); }
-
-            Component[] modelComponents = model.GetComponents<Component>();
-            Component[] checkComponents = check.GetComponents<Component>();
-            for (int i = 0; i < checkComponents.Length; i++) {
-                if (i >= modelComponents.Length || modelComponents[i] == null || checkComponents[i] == null ||
-                    modelComponents[i].GetType() != checkComponents[i].GetType()) {
-                    differences.Add($"'{path}' has different components");
-                    break;
-                }
-
-                if (modelComponents[i] is Behaviour a && checkComponents[i] is Behaviour b && a.enabled != b.enabled) {
-                    differences.Add($"'{path}' {a.GetType().Name} is {(a.enabled ? "enabled" : "disabled")} in the game's model");
-                }
-            }
-
-            int k = 0;
-            for (int j = 0; j < asset.childCount && differences.Count < MaxDifferencesLogged; j++) {
-                Transform assetChild = asset.GetChild(j);
-                Transform modelChild = j < model.childCount ? model.GetChild(j) : null;
-                if (modelChild == null) {
-                    differences.Add($"'{path}' has fewer children in the game's model");
-                    return;
-                }
-
-                if (template.DeadInAsset.Contains(assetChild)) {
-                    if (modelChild.gameObject.activeInHierarchy) {
-                        differences.Add($"networked object '{assetChild.name}' is on in the game's model, so its copy is not dead");
-                    }
-
-                    // Kept as a switched-off placeholder: present in the template, dead in both.
-                    if (template.PlaceholdersInAsset.Contains(assetChild)) {
-                        if (k < check.childCount && check.GetChild(k).gameObject.activeSelf) {
-                            differences.Add($"placeholder '{assetChild.name}' is on in the template");
-                        }
-
-                        k++;
-                    }
-
-                    continue;
-                }
-
-                if (k >= check.childCount) {
-                    differences.Add($"'{path}' has fewer children in the template");
-                    return;
-                }
-
-                Compare(template, assetChild, modelChild, check.GetChild(k++), root: false, differences);
-            }
-        }
-
-        // After stripping, a reference from the live part of the template to a destroyed object
-        // would be empty in every model built from it, where the game's model has the object.
-        private static void ReportDangling(Template template) {
-            int reported = 0;
-            ScanReferences(template.Root, null, (owner, field, target, go) => {
-                if (go != null || ReferenceEquals(target, null) || reported++ >= 10) { return; }
-
-                Logger.LogWarning(
-                    $"{FixName}: {template.Asset.name}: {owner.GetType().Name} on '{owner.name}' refers through {field} " +
-                    "to an object the template left out.");
-            });
-
-            if (reported == 0) {
-                Logger.LogInfo(
-                    $"{FixName}: {template.Asset.name}: template ready, every reference in it intact " +
-                    $"({template.Placeholders} networked placeholder(s) kept for them).");
             }
         }
 

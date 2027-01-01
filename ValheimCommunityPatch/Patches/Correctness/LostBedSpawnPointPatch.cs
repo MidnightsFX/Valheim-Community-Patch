@@ -39,6 +39,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         // Start of the current deferral window, or negative when none is open.
         private static float _deferSince = -1f;
         private static Game _deferFor;
+        private static bool _logHeld;
 
         // Priority.Last: see ValheimCommunityPatch.ApplyPatches.
         [HarmonyTranspiler]
@@ -46,7 +47,8 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         [HarmonyPatch("FindSpawnPoint")]
         private static IEnumerable<CodeInstruction> FindSpawnPointTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             IEnumerable<CodeInstruction> swapped = PatchHelper.ReplaceCalls(
-                instructions, ClearCustomSpawnPointMethod, GuardedClearMethod, "Game.FindSpawnPoint", expected: 1, patched: original);
+                instructions, ClearCustomSpawnPointMethod, GuardedClearMethod, "Game.FindSpawnPoint", expected: 1, patched: original,
+                fix: typeof(LostBedSpawnPointPatch));
             if (ReferenceEquals(swapped, instructions)) { return instructions; }
 
             // Vanilla logs the failure on every retry; with a short respawn wait that is every
@@ -80,7 +82,10 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         // Skipping the clear is enough: vanilla resets m_respawnWait right after the call, so it
         // waits and retries.
         private static void GuardedClear(PlayerProfile profile) {
-            if (ShouldDefer(profile)) { return; }
+            bool defer = ShouldDefer(profile);
+            if (_logHeld && !defer) { ZLog.Log(BedMissingMessage); }
+            _logHeld = false;
+            if (defer) { return; }
 
             _deferSince = -1f;
             profile.ClearCustomSpawnPoint();
@@ -120,7 +125,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         // IsAreaReady passes before the server's objects arrive: it checks only objects the client
         // knows, and the terrain is generated locally. A generated zone always holds objects of its
         // own (its zone controller, vegetation, the bed itself), so none at all means the server has
-        // not sent it yet.
+        // not sent it yet. Distant objects do not count: they come from much further off, ahead of the rest.
         private static bool KnowsAnyObject(Vector2s zone) {
             ZDOMan zdoMan = ZDOMan.instance;
             if (zdoMan == null) { return true; }
@@ -133,17 +138,24 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             List<ZDO>[] bySector = zdoMan.m_objectsBySector;
             if (bySector != null && index.Sector < bySector.Length) {
                 List<ZDO> objects = bySector[index.Sector];
-                if (objects != null && objects.Count > 0) { return true; }
+                if (objects != null) {
+                    foreach (ZDO zdo in objects) {
+                        if (!zdo.Distant) { return true; }
+                    }
+                }
             }
 
             // Portals are kept out of the sector array.
             return zdoMan.m_portalObjects.TryGetValue(index, out List<ZDO> portals) && portals.Count > 0;
         }
 
+        // Vanilla logs before it clears, so the line waits for GuardedClear to know whether the bed is given up.
         private static void BedMissingLog(object message) {
-            if (_deferSince >= 0f && Enabled.Value) { return; }
-
-            ZLog.Log(message);
+            if (Enabled.Value) {
+                _logHeld = true;
+            } else {
+                ZLog.Log(message);
+            }
         }
     }
 }

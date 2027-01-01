@@ -30,7 +30,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
         [HarmonyPatch(nameof(WearNTear.UpdateSnowVisual))]
         private static IEnumerable<CodeInstruction> UpdateSnowVisualTranspiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             if (SetValueDefinition == null || SetSnowLevelMethod == null) {
-                PatchHelper.WarnOnce($"{Site}: MaterialMan.SetValue was not found, so this fix is inactive.");
+                PatchHelper.WarnOnce($"{Site}: MaterialMan.SetValue was not found, so this fix is inactive.", typeof(SnowLevelWritePatch));
                 return instructions;
             }
 
@@ -51,7 +51,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
 
             if (replaced != 1) {
-                PatchHelper.LogStandDown(Site, $"expected 1 snow level write, found {replaced}", original);
+                PatchHelper.LogStandDown(Site, $"expected 1 snow level write, found {replaced}", original, fix: typeof(SnowLevelWritePatch));
                 return instructions;
             }
 

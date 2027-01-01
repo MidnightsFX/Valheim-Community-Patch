@@ -22,7 +22,7 @@ namespace ValheimCommunityPatch.Patches.Correctness {
                 "Fix Effect Areas",
                 true,
                 "Stops fire warmth and wetness checks missing in dense builds, and stops characters that died " +
-                "inside an effect area throwing errors every physics step; turning it on needs a game restart.");
+                "inside an effect area throwing errors every physics step.");
 
             // Switched or turned off, the buffer goes back to the game's size.
             Enabled.SettingChanged += (sender, args) => {
@@ -64,8 +64,6 @@ namespace ValheimCommunityPatch.Patches.Correctness {
         }
 
         private static IEnumerable<CodeInstruction> ReplaceOverlapCall(IEnumerable<CodeInstruction> instructions, string method, MethodBase original) {
-            if (Enabled == null || !Enabled.Value) { return instructions; }
-
             return PatchHelper.ReplaceCalls(instructions, OverlapSphereNonAllocMethod, GrowingOverlapMethod, "EffectArea." + method, patched: original);
         }
 

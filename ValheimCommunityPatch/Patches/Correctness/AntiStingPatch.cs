@@ -33,9 +33,11 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             return key;
         }
 
-        // Counted, not flagged, so two effects naming one creature cannot clear each other.
+        // Counted, not flagged, so two effects naming one creature cannot clear each other. An effect that ends is
+        // always taken off, or one that outlasted the fix being on would count until the player logs out.
         private static void Publish(SE_Stats effect, Character character, int change) {
-            if (!Enabled.Value || !effect.m_pheromoneFlee || effect.m_pheromoneTarget == null || !(character is Player)) { return; }
+            if (change > 0 && !Enabled.Value) { return; }
+            if (!effect.m_pheromoneFlee || effect.m_pheromoneTarget == null || !(character is Player)) { return; }
 
             ZNetView view = character.m_nview;
             if (view == null || !view.IsValid() || !view.IsOwner()) { return; }
@@ -45,7 +47,8 @@ namespace ValheimCommunityPatch.Patches.Correctness {
 
             ZDO zdo = view.GetZDO();
             int key = KeyFor(target.m_name);
-            zdo.Set(key, System.Math.Max(0, zdo.GetInt(key) + change));
+            int count = zdo.GetInt(key);
+            if (count + change >= 0) { zdo.Set(key, count + change); }
         }
 
         [HarmonyPostfix]

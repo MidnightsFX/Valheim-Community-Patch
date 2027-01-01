@@ -135,7 +135,8 @@ namespace ValheimCommunityPatch.Patches.Correctness {
             if (ownChance < 1 || limit < ownChance || store < 0 || roll < store
                 || !codes[ownChance - 1].IsLdloc() || !codes[limit - 1].IsLdloc()) {
                 PatchHelper.LogStandDown(
-                    "CharacterDrop.GenerateDropList", "the rare drop roll is not where this fix expects it", original);
+                    "CharacterDrop.GenerateDropList", "the rare drop roll is not where this fix expects it", original,
+                    fix: typeof(RareDropPityPatch));
                 return instructions;
             }
 

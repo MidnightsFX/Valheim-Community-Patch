@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using BepInEx.Configuration;
 using HarmonyLib;
 
@@ -16,6 +15,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
     internal static class ConfigWatcherPollingPatch {
         private const string FixName = "Fix Config Watcher Polling";
         private const float VanillaPollSeconds = 0.75f;
+
+        private const int VanillaPollMs = (int)(VanillaPollSeconds * 1000f);
 
         // Never serve an answer older than this. Shorter than vanilla's 750 ms poll, so the cache can
         // only ever delay a change by less than one poll, whatever else happens.
@@ -83,9 +84,32 @@ namespace ValheimCommunityPatch.Patches.Performance {
             public readonly Dictionary<string, Stamped<DateTime>> Creation = new Dictionary<string, Stamped<DateTime>>(StringComparer.Ordinal);
             public readonly Dictionary<string, Stamped<DateTime>> LastWrite = new Dictionary<string, Stamped<DateTime>>(StringComparer.Ordinal);
 
-            // Watchers served since the cache was last dropped. The poll thread walks a copy of the
-            // watcher table once per cycle, so one coming round again means a new cycle.
-            public readonly HashSet<object> Seen = new HashSet<object>(ReferenceComparer.Instance);
+            // Watchers served this cycle. The poll thread walks a copy of the watcher table once per
+            // cycle, so one coming round again means a new cycle.
+            private readonly HashSet<object> _seen = new HashSet<object>(ReferenceComparer.Instance);
+            private bool _everScanned;
+            private int _lastScan;
+
+            /// <summary>Whether watchers scan this cycle. One answer for all of them, or they would stop sharing listings.</summary>
+            public bool Scans { get; private set; }
+
+            public void Enter(object watcher, int intervalMs) {
+                if (_seen.Count == 0 || _seen.Contains(watcher)) {
+                    _seen.Clear();
+                    Clear();
+
+                    // Half a poll early, or a cycle landing just short of the interval would wait for one more.
+                    int now = Environment.TickCount;
+                    Scans = !_everScanned || intervalMs <= VanillaPollMs
+                        || unchecked(now - _lastScan) >= intervalMs - VanillaPollMs / 2;
+                    if (Scans) {
+                        _everScanned = true;
+                        _lastScan = now;
+                    }
+                }
+
+                _seen.Add(watcher);
+            }
 
             public int Count => Exists.Count + FileExists.Count + Directories.Count + Entries.Count + Creation.Count + LastWrite.Count;
 
@@ -96,14 +120,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 Entries.Clear();
                 Creation.Clear();
                 LastWrite.Clear();
-                Seen.Clear();
             }
-        }
-
-        private sealed class ReferenceComparer : IEqualityComparer<object> {
-            public static readonly ReferenceComparer Instance = new ReferenceComparer();
-            public new bool Equals(object x, object y) => ReferenceEquals(x, y);
-            public int GetHashCode(object obj) => RuntimeHelpers.GetHashCode(obj);
         }
 
         // Per thread: the poll thread has one, and the thread that starts a watcher (its seeding
@@ -263,10 +280,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
         // seeding scan a watcher's start runs on its own thread.
         [HarmonyPatch]
         internal static class CycleHook {
-            private sealed class LastScan { public int Tick; public bool Scanned; }
-
-            private static readonly ConditionalWeakTable<object, LastScan> LastScans = new ConditionalWeakTable<object, LastScan>();
-
             [HarmonyPrepare]
             private static bool Prepare() => Ready();
 
@@ -279,24 +292,20 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
                 try {
                     CycleCache cycle = Cycle;
-                    if (!cycle.Seen.Add(data)) {
+
+                    // A seeding scan is what later changes are measured against, so it reads the disk as it is now.
+                    if (!dispatch) {
                         cycle.Clear();
-                        cycle.Seen.Add(data);
+                        return true;
                     }
+
+                    cycle.Enter(data, PollInterval == null ? VanillaPollMs : (int)(PollInterval.Value * 1000f));
 
                     // A disabled watcher must reach vanilla, which is what removes it from the table.
-                    if (!dispatch || PollInterval == null || !(bool)EnabledField.GetValue(data)) { return true; }
+                    if (cycle.Scans || !(bool)EnabledField.GetValue(data)) { return true; }
 
-                    int intervalMs = (int)(Math.Max(PollInterval.Value, VanillaPollSeconds) * 1000f);
-                    LastScan last = LastScans.GetValue(data, _ => new LastScan());
-                    int now = Environment.TickCount;
-                    if (last.Scanned && unchecked(now - last.Tick) < intervalMs) {
-                        __result = false;
-                        return false;
-                    }
-
-                    last.Scanned = true;
-                    last.Tick = now;
+                    __result = false;
+                    return false;
                 } catch (Exception) {
                     // Bookkeeping only. An exception would end the poll thread, and Mono never restarts it.
                 }

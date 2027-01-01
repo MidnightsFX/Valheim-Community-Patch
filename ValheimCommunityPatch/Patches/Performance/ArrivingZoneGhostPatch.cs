@@ -59,15 +59,30 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
         // A fire plays its fuel effects in Awake, also in a ghost zone, whose cleanup does not know of
         // them. Near the player the scene then makes a second object on the same ZDO, and whichever
-        // ends last deletes the unrelated object that got the recycled ZDO, for good (issue #39).
-        // Not behind ApiSwitch: vanilla's own ghost ring leaves the same effects.
-        [HarmonyPrefix]
-        [HarmonyPatch(typeof(EffectList), nameof(EffectList.Create))]
-        private static bool EffectCreatePrefix(ref GameObject[] __result) {
-            if (!ZNetView.m_ghostInit) { return true; }
+        // ends last deletes the unrelated object that got the recycled ZDO, for good (issue #39). The
+        // other two spawn from Awake as well, and do so again when the real object loads.
+        // Not behind ApiSwitch: vanilla's own ghost ring, a dedicated server's included, leaves the same objects.
+        [PatchSide(Side.Both)]
+        [HarmonyPatch]
+        internal static class GhostSpawnHooks {
+            [HarmonyPrefix]
+            [HarmonyPatch(typeof(EffectList), nameof(EffectList.Create))]
+            private static bool EffectCreatePrefix(ref GameObject[] __result) {
+                if (!ZNetView.m_ghostInit) { return true; }
 
-            __result = Array.Empty<GameObject>();
-            return false;
+                __result = Array.Empty<GameObject>();
+                return false;
+            }
+
+            [HarmonyPrefix]
+            [HarmonyPatch(typeof(CinderSpawner), nameof(CinderSpawner.SpawnCinder))]
+            private static bool SpawnCinderPrefix() => !ZNetView.m_ghostInit;
+
+            // An attached one goes with its parent.
+            [HarmonyPrefix]
+            [HarmonyPatch(typeof(InstantiatePrefab), "Awake")]
+            private static bool InstantiatePrefabPrefix(InstantiatePrefab __instance) =>
+                __instance.m_attach || !ZNetView.m_ghostInit;
         }
 
         private static bool GenerateFirst(ZoneSystem zoneSystem, Vector2s zoneID, out string location) {

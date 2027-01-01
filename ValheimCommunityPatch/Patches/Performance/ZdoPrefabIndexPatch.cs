@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using BepInEx.Configuration;
 using HarmonyLib;
 
 namespace ValheimCommunityPatch.Patches.Performance {
@@ -11,17 +10,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
     [ModDisableable]
     [HarmonyPatch(typeof(ZDOMan))]
     internal static class ZdoPrefabIndexPatch {
-        internal static ConfigEntry<bool> Verify;
-
-        internal static void BindConfig() {
-            Verify = ValConfig.BindServerConfig(
-                ValConfig.SectionDebug,
-                "Verify Prefab Index",
-                false,
-                "Diagnostic. Runs vanilla's whole-world scan beside the index on every prefab query, uses " +
-                "vanilla's result and logs any disagreement; costs the scan 'Fix Prefab Query Scan' avoids.",
-                advanced: true);
-        }
 
         // ZDOID -> the bucket it is filed under. Authoritative for untracking, because by the time
         // HandleDestroyedZDO's postfix runs the ZDO has been reset and pooled.
@@ -29,7 +17,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
         private static readonly Dictionary<int, HashSet<ZDOID>> ByPrefab = new Dictionary<int, HashSet<ZDOID>>();
 
         private static readonly List<ZDO> IndexScratch = new List<ZDO>();
-        private static readonly List<ZDO> VanillaScratch = new List<ZDO>();
         private static readonly List<ZDOID> StaleScratch = new List<ZDOID>();
 
         private static readonly Predicate<ZDO> InvalidZdo = zdo => !zdo.IsValid();
@@ -174,18 +161,7 @@ namespace ValheimCommunityPatch.Patches.Performance {
             CollectIndexed(__instance, hash);
             IndexScratch.RemoveAll(InvalidZdo);
 
-            List<ZDO> found = IndexScratch;
-
-            if (Verify != null && Verify.Value) {
-                VanillaScratch.Clear();
-                CollectFullScan(__instance, hash);
-                VanillaScratch.RemoveAll(InvalidZdo);
-                ReportDivergence(prefab);
-
-                found = VanillaScratch;
-            }
-
-            for (int i = 0; i < found.Count; i++) { zdos.Add(found[i]); }
+            for (int i = 0; i < IndexScratch.Count; i++) { zdos.Add(IndexScratch[i]); }
 
             // Vanilla's completion filters the caller's entire accumulated list.
             zdos.RemoveAll(InvalidZdo);
@@ -194,7 +170,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             index = __instance.m_objectsBySector.Length;
 
             IndexScratch.Clear();
-            VanillaScratch.Clear();
             __result = true;
             return false;
         }
@@ -214,64 +189,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
             // Deferred because Untrack mutates the bucket being iterated.
             for (int i = 0; i < StaleScratch.Count; i++) { Untrack(StaleScratch[i]); }
             StaleScratch.Clear();
-        }
-
-        // Vanilla's drain, read-only, for the verify path.
-        private static void CollectFullScan(ZDOMan zdoMan, int hash) {
-            List<ZDO>[] sectors = zdoMan.m_objectsBySector;
-            for (int i = 0; i < sectors.Length; i++) {
-                List<ZDO> list = sectors[i];
-                if (list == null) { continue; }
-
-                for (int j = 0; j < list.Count; j++) {
-                    if (list[j].GetPrefab() == hash) { VanillaScratch.Add(list[j]); }
-                }
-            }
-
-            foreach (List<ZDO> list in zdoMan.m_portalObjects.Values) {
-                for (int j = 0; j < list.Count; j++) {
-                    if (list[j].GetPrefab() == hash) { VanillaScratch.Add(list[j]); }
-                }
-            }
-        }
-
-        private static void ReportDivergence(string prefab) {
-            HashSet<ZDOID> indexed = new HashSet<ZDOID>();
-            for (int i = 0; i < IndexScratch.Count; i++) { indexed.Add(IndexScratch[i].m_uid); }
-
-            int missed = 0, extra = 0;
-            ZDOID firstMissed = ZDOID.None, firstExtra = ZDOID.None;
-
-            HashSet<ZDOID> scanned = new HashSet<ZDOID>();
-            for (int i = 0; i < VanillaScratch.Count; i++) {
-                ZDOID uid = VanillaScratch[i].m_uid;
-                scanned.Add(uid);
-                if (indexed.Contains(uid)) { continue; }
-
-                if (missed == 0) { firstMissed = uid; }
-                missed++;
-            }
-
-            foreach (ZDOID uid in indexed) {
-                if (scanned.Contains(uid)) { continue; }
-
-                if (extra == 0) { firstExtra = uid; }
-                extra++;
-            }
-
-            if (missed == 0 && extra == 0) {
-                Logger.LogInfo(
-                    $"Prefab index verify ('{prefab}'): agreed on {VanillaScratch.Count} object(s) " +
-                    $"out of {PrefabOf.Count} indexed.");
-                return;
-            }
-
-            Logger.LogError(
-                $"Prefab index verify ('{prefab}'): DIVERGED. The full scan found {missed} " +
-                $"object(s) the index missed (first {firstMissed}), and the index claimed {extra} " +
-                $"the full scan did not (first {firstExtra}). Vanilla's result was used. Please " +
-                "report this - leave 'Verify Prefab Index' on until it is understood, so every " +
-                "query uses the game's own scan.");
         }
     }
 }

@@ -1,13 +1,12 @@
 using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
-using BepInEx.Configuration;
 using HarmonyLib;
 using UnityEngine;
 
 namespace ValheimCommunityPatch.Patches.Terrain {
     // RecalculateNormals sees one zone's mesh only, so border vertices shade differently per side, creasing the grid.
-    // Postfixes Heightmap.RebuildRenderMesh and MonoUpdaters.LateUpdate to compute normals across borders once a frame.
+    // Postfixes Heightmap.RebuildRenderMesh and computes normals across borders after each of the frame's rebuild passes.
     // Ground on either side of a 64 m zone border shades the same, and distant tiles rebuild with cheaper tangents.
     [PatchSide(Side.Client)]
     [ModDisableable]
@@ -16,7 +15,6 @@ namespace ValheimCommunityPatch.Patches.Terrain {
         private const string FixName = "Fix Terrain Seams";
 
         internal static FixToggle Enabled;
-        internal static ConfigEntry<bool> VerifyTangents;
 
         internal static void BindConfig() {
             Enabled = ValConfig.BindFixToggle(
@@ -25,20 +23,12 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                 FixName,
                 true,
                 "Removes the hard lighting crease along zone borders, most visible on flat Plains and Meadows ground.");
-
-            VerifyTangents = ValConfig.BindServerConfig(
-                ValConfig.SectionDebug,
-                "Verify Terrain Tangents",
-                false,
-                "Diagnostic. Uses Unity's terrain tangents instead of the seam fix's own and logs where the two " +
-                "disagree; costs the mesh work the fix saves.",
-                advanced: true);
+            Enabled.SettingChanged += (sender, args) => HeightmapSampling.RebuildLoaded();
         }
 
         // A zone heightmap is 65x65 = 4225 vertices; these are reused between rebuilds.
         private static readonly List<Vector3> NormalBuffer = new List<Vector3>();
         private static readonly List<Vector4> TangentBuffer = new List<Vector4>();
-        private static readonly List<Vector4> VerifyBuffer = new List<Vector4>();
         private static Vector3[] s_normals = new Vector3[0];
         private static Vector4[] s_tangents = new Vector4[0];
 
@@ -46,7 +36,6 @@ namespace ValheimCommunityPatch.Patches.Terrain {
         private static float[] s_grid = new float[0];
         private static float[] s_heights = new float[0];
 
-        // Maps whose render mesh was rebuilt this frame, processed by the LateUpdate hook.
         private static readonly HashSet<Heightmap> Dirty = new HashSet<Heightmap>();
         private static readonly HashSet<Heightmap> RebuiltScratch = new HashSet<Heightmap>();
         private static readonly HashSet<Heightmap> AffectedScratch = new HashSet<Heightmap>();
@@ -135,64 +124,74 @@ namespace ValheimCommunityPatch.Patches.Terrain {
             Dirty.Add(__instance);
         }
 
-        // Every Heightmap.CustomLateUpdate of the frame runs inside MonoUpdaters.LateUpdate, and
-        // the Update-phase rebuilds are earlier still, so by this point the frame's rebuilds are done.
+        // Every Heightmap.CustomLateUpdate of the frame runs inside MonoUpdaters.LateUpdate, after the
+        // Update-phase rebuilds. Only that hook is guaranteed to exist, so it also takes what the next one missed.
         [HarmonyPatch(typeof(MonoUpdaters), "LateUpdate")]
         internal static class ProcessDirtyHook {
             [HarmonyPostfix]
-            private static void Postfix() {
-                if (Dirty.Count == 0) { return; }
+            private static void Postfix() => ProcessDirty();
+        }
 
-                if (Enabled == null || !Enabled.Value || RunMode.IsDedicated) {
-                    // Marked while enabled, processed while not: these meshes deferred their
-                    // tangent pass on the promise this hook would deliver, so give them Unity's.
-                    foreach (Heightmap hmap in Dirty) {
-                        if (hmap != null && hmap.m_renderMesh != null) { hmap.m_renderMesh.RecalculateTangents(); }
-                    }
+        // A terrain edit rebuilds in Heightmap.LateUpdate, which the game orders after MonoUpdaters' and before the
+        // clutter system's. Left for the next frame, the edited ground is drawn once with the game's normals.
+        [HarmonyPatch(typeof(ClutterSystem), "LateUpdate")]
+        internal static class ProcessEditedHook {
+            [HarmonyPrefix]
+            private static void Prefix() => ProcessDirty();
+        }
 
-                    Dirty.Clear();
-                    return;
-                }
+        private static void ProcessDirty() {
+            if (Dirty.Count == 0) { return; }
 
-                // Each rebuilt map plus its four neighbors. Zones are built at the frontier of
-                // the loaded area, so a new zone rarely has all its neighbors yet; what it does
-                // do is complete the neighbor set of the zone behind it, which had kept vanilla
-                // normals for exactly that reason and would otherwise stay that way.
-                RebuiltScratch.Clear();
-                AffectedScratch.Clear();
-
+            if (Enabled == null || !Enabled.Value || RunMode.IsDedicated) {
+                // Marked while enabled, processed while not: these meshes deferred their
+                // tangent pass on the promise this hook would deliver, so give them Unity's.
                 foreach (Heightmap hmap in Dirty) {
-                    if (hmap == null) { continue; }
-
-                    RebuiltScratch.Add(hmap);
-                    AffectedScratch.Add(hmap);
-
-                    float zoneSize = hmap.m_width * hmap.m_scale;
-                    AddNeighbor(hmap, -zoneSize, 0f);
-                    AddNeighbor(hmap, zoneSize, 0f);
-                    AddNeighbor(hmap, 0f, -zoneSize);
-                    AddNeighbor(hmap, 0f, zoneSize);
+                    if (hmap != null && hmap.m_renderMesh != null) { hmap.m_renderMesh.RecalculateTangents(); }
                 }
 
                 Dirty.Clear();
-
-                foreach (Heightmap hmap in AffectedScratch) {
-                    if (TryApplyNormals(hmap)) { continue; }
-
-                    // A rebuilt map that bailed kept vanilla's normals, but its tangents were
-                    // wiped by the rebuild and deferred to us. A neighbor that bailed was not
-                    // rebuilt and keeps its tangents.
-                    if (RebuiltScratch.Contains(hmap)) { ApplyFallbackTangents(hmap); }
-                }
-
-                RebuiltScratch.Clear();
-                AffectedScratch.Clear();
+                return;
             }
 
-            private static void AddNeighbor(Heightmap origin, float dx, float dz) {
-                Heightmap neighbor = FindNeighbor(origin, dx, dz);
-                if (neighbor != null) { AffectedScratch.Add(neighbor); }
+            // Each rebuilt map plus its four neighbors. Zones are built at the frontier of
+            // the loaded area, so a new zone rarely has all its neighbors yet; what it does
+            // do is complete the neighbor set of the zone behind it, which had kept vanilla
+            // normals for exactly that reason and would otherwise stay that way.
+            RebuiltScratch.Clear();
+            AffectedScratch.Clear();
+
+            foreach (Heightmap hmap in Dirty) {
+                if (hmap == null) { continue; }
+
+                RebuiltScratch.Add(hmap);
+                AffectedScratch.Add(hmap);
+
+                float zoneSize = hmap.m_width * hmap.m_scale;
+                AddNeighbor(hmap, -zoneSize, 0f);
+                AddNeighbor(hmap, zoneSize, 0f);
+                AddNeighbor(hmap, 0f, -zoneSize);
+                AddNeighbor(hmap, 0f, zoneSize);
             }
+
+            Dirty.Clear();
+
+            foreach (Heightmap hmap in AffectedScratch) {
+                if (TryApplyNormals(hmap)) { continue; }
+
+                // A rebuilt map that bailed kept vanilla's normals, but its tangents were
+                // wiped by the rebuild and deferred to us. A neighbor that bailed was not
+                // rebuilt and keeps its tangents.
+                if (RebuiltScratch.Contains(hmap)) { ApplyFallbackTangents(hmap); }
+            }
+
+            RebuiltScratch.Clear();
+            AffectedScratch.Clear();
+        }
+
+        private static void AddNeighbor(Heightmap origin, float dx, float dz) {
+            Heightmap neighbor = FindNeighbor(origin, dx, dz);
+            if (neighbor != null) { AffectedScratch.Add(neighbor); }
         }
 
         [HarmonyPatch(typeof(Heightmap), "OnDestroy")]
@@ -244,7 +243,6 @@ namespace ValheimCommunityPatch.Patches.Terrain {
             FillGrid(hmap, west, east, south, north, width, stride, padded);
 
             float invStep = 1f / (2f * hmap.m_scale);
-            bool analyticTangents = VerifyTangents == null || !VerifyTangents.Value;
 
             int count = stride * stride;
             if (s_normals.Length != count) {
@@ -273,21 +271,14 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                     float nz = -dz * inv;
                     normals[o + x] = new Vector3(nx, inv, nz);
 
-                    if (analyticTangents) {
-                        float tinv = 1f / (float)System.Math.Sqrt((float)(inv * inv + nx * nx));
-                        tangents[o + x] = new Vector4(inv * tinv, -nx * tinv, 0f, -1f);
-                    }
+                    float tinv = 1f / (float)System.Math.Sqrt((float)(inv * inv + nx * nx));
+                    tangents[o + x] = new Vector4(inv * tinv, -nx * tinv, 0f, -1f);
                 }
             }
 
             mesh.SetNormals(normals);
 
-            if (analyticTangents) {
-                mesh.SetTangents(tangents);
-            } else {
-                mesh.RecalculateTangents();
-                CompareTangents(mesh);
-            }
+            mesh.SetTangents(tangents);
 
             return true;
         }
@@ -329,11 +320,6 @@ namespace ValheimCommunityPatch.Patches.Terrain {
             Mesh mesh = hmap.m_renderMesh;
             if (mesh == null) { return; }
 
-            if (VerifyTangents != null && VerifyTangents.Value) {
-                mesh.RecalculateTangents();
-                return;
-            }
-
             NormalBuffer.Clear();
             mesh.GetNormals(NormalBuffer);
 
@@ -341,33 +327,6 @@ namespace ValheimCommunityPatch.Patches.Terrain {
             for (int i = 0; i < NormalBuffer.Count; i++) { TangentBuffer.Add(AnalyticTangent(NormalBuffer[i])); }
 
             mesh.SetTangents(TangentBuffer);
-        }
-
-        // Diagnostic: Unity's tangents are on the mesh; compare a sample against the analytic
-        // ones. 173 is coprime with 4225, so the sample walks the whole grid.
-        private static void CompareTangents(Mesh mesh) {
-            VerifyBuffer.Clear();
-            mesh.GetTangents(VerifyBuffer);
-            if (VerifyBuffer.Count != s_normals.Length) { return; }
-
-            int divergent = 0;
-            float worstDot = 1f;
-            for (int i = 0; i < VerifyBuffer.Count; i += 173) {
-                Vector4 analytic = AnalyticTangent(s_normals[i]);
-                Vector4 unity = VerifyBuffer[i];
-
-                float dot = analytic.x * unity.x + analytic.y * unity.y + analytic.z * unity.z;
-                if (dot < worstDot) { worstDot = dot; }
-                if (dot < 0.99f || unity.w > 0f) { divergent++; }
-            }
-
-            if (divergent == 0) {
-                Logger.LogDebug($"Tangent verify: agreed (worst dot {worstDot:F4}).");
-            } else {
-                Logger.LogWarning(
-                    $"Tangent verify: {divergent} sampled vertex(es) diverged (worst dot {worstDot:F4}). " +
-                    "Unity's tangents were used. Please report this.");
-            }
         }
 
         // Zone heightmaps are exactly zoneSize apart, so offsetting by that lands on the

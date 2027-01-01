@@ -7,7 +7,7 @@ using HarmonyLib;
 
 namespace ValheimCommunityPatch.Patches.Performance {
     // ZDO field table pools never shrink, and each pooled table keeps its old strings and byte arrays alive.
-    // Transpiles ZDOExtraData's release and remove methods to clear reference-typed tables and cap each pool's depth.
+    // Transpiles ZDOExtraData's release and remove methods to cap each pool's depth and pool no string or byte array table.
     // Server memory can come back down after a busy period instead of holding the peak since the world loaded.
     [PatchSide(Side.Server)]
     [ModDisableable]
@@ -22,15 +22,15 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 ValConfig.SectionServerMemory,
                 "Trim ZDO Data Pool",
                 false,
-                "Caps the pools that recycle objects' field tables and clears the strings and byte arrays a " +
-                "recycled table still holds, so server memory can come back down after a busy period.");
+                "Caps the pools that recycle objects' field tables and stops recycling the ones holding strings and " +
+                "byte arrays, so server memory can come back down after a busy period.");
 
             MaxDepth = ValConfig.BindServerConfig(
                 ValConfig.SectionServerMemory,
                 "ZDO Data Pool Max Depth",
                 4096,
-                "Field tables of each type kept for reuse; any released beyond this are left to the garbage " +
-                "collector, and 0 keeps none.",
+                "Field tables of each number, position and rotation type kept for reuse; any released beyond this " +
+                "are left to the garbage collector, and 0 keeps none.",
                 advanced: true,
                 valMin: 0,
                 valMax: 100000);
@@ -49,7 +49,6 @@ namespace ValheimCommunityPatch.Patches.Performance {
         // apart here even though the helpers below run one body for both.
         internal static class PoolOf<T> {
             internal static readonly Stack<BinarySearchDictionary<int, T>> Stack = ResolveStack();
-            internal static readonly AccessTools.FieldRef<BinarySearchDictionary<int, T>, T[]> Values = ResolveValues();
             internal static readonly bool IsReference = !typeof(T).IsValueType;
 
             private static Stack<BinarySearchDictionary<int, T>> ResolveStack() {
@@ -60,17 +59,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
                     return null;
                 }
             }
-
-            private static AccessTools.FieldRef<BinarySearchDictionary<int, T>, T[]> ResolveValues() {
-                try {
-                    return AccessTools.FieldRefAccess<BinarySearchDictionary<int, T>, T[]>("m_values");
-                } catch (Exception) {
-                    return null;
-                }
-            }
         }
 
-        // The replacements' signatures match ZDOHelper's exactly.
         private static void Release<T>(Dictionary<ZDOID, BinarySearchDictionary<int, T>> container, ZDOID zid) {
             if (!container.TryGetValue(zid, out BinarySearchDictionary<int, T> table)) { return; }
 
@@ -100,20 +90,15 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 return;
             }
 
-            int cap = MaxDepth != null ? MaxDepth.Value : 4096;
+            // A cleared table's value array still holds the old strings and byte arrays, and must not be wiped: a
+            // world save's copy of the table shares the array while it is written on another thread.
+            int cap = PoolOf<T>.IsReference ? 0 : MaxDepth.Value;
 
             // The same lock Pool<T> takes, since this pushes onto its stack directly.
             lock (pool) {
                 if (pool.Count >= cap) {
                     _dropped++;
                     return;
-                }
-
-                // BinarySearchDictionary.Clear only zeroes its length, so the value array still holds the old strings
-                // and byte arrays.
-                if (PoolOf<T>.IsReference && PoolOf<T>.Values != null) {
-                    T[] values = PoolOf<T>.Values(table);
-                    if (values != null) { Array.Clear(values, 0, values.Length); }
                 }
 
                 pool.Push(table);
@@ -140,11 +125,9 @@ namespace ValheimCommunityPatch.Patches.Performance {
             return null;
         }
 
-        // Every ZDOExtraData method whose body calls one of the two helpers: the seven ReleaseX
-        // methods, the seven RemoveX methods and the untyped Remove. Found by reading their IL
-        // rather than by name, so a renamed accessor is still covered. Patched at these callers
-        // rather than on the generic helpers because Mono compiles one body for all reference-type
-        // instantiations, so a patch aimed at the string version would land on the byte-array one.
+        // Every ZDOExtraData method that calls one of the two helpers. The callers are patched rather than the
+        // generic helpers because Mono compiles one body for all reference-type instantiations, so a patch
+        // aimed at the string version would land on the byte-array one.
         [HarmonyTargetMethods]
         private static IEnumerable<MethodBase> TargetMethods() {
             if (VanillaRelease == null || VanillaRemove == null || OurRelease == null || OurRemove == null) {

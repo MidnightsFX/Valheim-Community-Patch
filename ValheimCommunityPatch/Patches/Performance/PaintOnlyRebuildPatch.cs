@@ -34,7 +34,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
         [HarmonyPriority(Priority.Last)]
         private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original) {
             if (PokeMethod == null || PokeForMethod == null) {
-                PatchHelper.WarnOnce("TerrainModifier.PokeHeightmaps: a method this fix needs could not be resolved, so it is inactive here.");
+                PatchHelper.WarnOnce("TerrainModifier.PokeHeightmaps: a method this fix needs could not be resolved, so it is inactive here.",
+                    typeof(PaintOnlyRebuildPatch));
                 return instructions;
             }
 
@@ -55,7 +56,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
 
             if (replaced != 1) {
                 PatchHelper.LogStandDown(
-                    "TerrainModifier.PokeHeightmaps", $"expected 1 Heightmap.Poke call, found {replaced}", original);
+                    "TerrainModifier.PokeHeightmaps", $"expected 1 Heightmap.Poke call, found {replaced}", original,
+                    fix: typeof(PaintOnlyRebuildPatch));
                 return instructions;
             }
 

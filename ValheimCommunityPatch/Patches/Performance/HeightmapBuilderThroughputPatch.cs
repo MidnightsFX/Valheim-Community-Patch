@@ -100,6 +100,11 @@ namespace ValheimCommunityPatch.Patches.Performance {
         }
 
         private const int FailureLogSeconds = 30;
+        private const int FailedRetrySeconds = 10;
+
+        // Zones whose build just failed, and until when they wait their turn like any other. Whoever wants one asks
+        // again every frame, so left at the front it would keep the thread from everything behind it. Build thread only.
+        private static readonly Dictionary<Vector2s, DateTime> Failed = new Dictionary<Vector2s, DateTime>();
 
         private static DateTime _nextFailureLog;
 
@@ -115,6 +120,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 lock (builder.m_lock) { builder.m_toBuild.Remove(data); }
 
                 DateTime now = DateTime.UtcNow;
+                if (!data.m_distantLod) { Failed[ZoneSystem.GetZone(data.m_center)] = now.AddSeconds(FailedRetrySeconds); }
+
                 if (now >= _nextFailureLog) {
                     _nextFailureLog = now.AddSeconds(FailureLogSeconds);
                     Logger.LogError(
@@ -163,7 +170,8 @@ namespace ValheimCommunityPatch.Patches.Performance {
                 HeightmapBuilder.HMBuildData candidate = toBuild[i];
                 if (candidate.m_distantLod) { continue; }
 
-                if (priority.TryGetValue(ZoneSystem.GetZone(candidate.m_center), out int rank) && rank < bestRank) {
+                Vector2s zone = ZoneSystem.GetZone(candidate.m_center);
+                if (priority.TryGetValue(zone, out int rank) && rank < bestRank && !FailedRecently(zone)) {
                     best = candidate;
                     bestRank = rank;
                     if (rank == 0) { break; }
@@ -171,6 +179,14 @@ namespace ValheimCommunityPatch.Patches.Performance {
             }
 
             return best ?? toBuild[0];
+        }
+
+        private static bool FailedRecently(Vector2s zone) {
+            if (Failed.Count == 0 || !Failed.TryGetValue(zone, out DateTime until)) { return false; }
+            if (DateTime.UtcNow < until) { return true; }
+
+            Failed.Remove(zone);
+            return false;
         }
 
         private static readonly object HandlerGate = new object();

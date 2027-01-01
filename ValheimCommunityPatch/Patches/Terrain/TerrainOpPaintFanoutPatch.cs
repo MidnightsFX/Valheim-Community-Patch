@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace ValheimCommunityPatch.Patches.Terrain {
     // TerrainOp.Awake picks zones by radius, but paint reaches a texel further west and south, missing the neighbor.
-    // Postfixes TerrainOp.Awake to apply a paint-only copy of the operation to the extra zones the paint reaches.
+    // Postfixes TerrainOp.Awake to send the operation to the extra zones the paint reaches.
     // New edits no longer leave paint stopping dead at zone borders; PaintSeamReconcilePatch repairs older ones.
     [PatchSide(Side.Both)]
     [ModDisableable]
@@ -58,30 +58,16 @@ namespace ValheimCommunityPatch.Patches.Terrain {
                 Heightmap.FindHeightmap(pos, vanillaRadius, Reached);
                 Heightmap.FindHeightmap(pos, paintReach, PaintReached);
 
-                // Paint only: level, raise and smooth round to nearest, so vanilla's fan-out already fits them.
-                // Masking the shared settings is safe because ApplyOperation serializes them synchronously.
-                bool level = settings.m_level;
-                bool raise = settings.m_raise;
-                bool smooth = settings.m_smooth;
+                // The zone gets the whole operation, since only the prefab's hash is sent. Any leveling that reaches it
+                // is of the border both zones share, which has to move on both sides or the ground cracks.
+                for (int i = 0; i < PaintReached.Count; i++) {
+                    Heightmap hmap = PaintReached[i];
 
-                settings.m_level = false;
-                settings.m_raise = false;
-                settings.m_smooth = false;
+                    if (hmap == null || hmap.IsDistantLod) { continue; }
+                    if (Reached.Contains(hmap)) { continue; }
+                    if (!IsBehindOperation(hmap, pos)) { continue; }
 
-                try {
-                    for (int i = 0; i < PaintReached.Count; i++) {
-                        Heightmap hmap = PaintReached[i];
-
-                        if (hmap == null || hmap.IsDistantLod) { continue; }
-                        if (Reached.Contains(hmap)) { continue; }
-                        if (!IsBehindOperation(hmap, pos)) { continue; }
-
-                        hmap.GetAndCreateTerrainCompiler().ApplyOperation(__instance);
-                    }
-                } finally {
-                    settings.m_level = level;
-                    settings.m_raise = raise;
-                    settings.m_smooth = smooth;
+                    hmap.GetAndCreateTerrainCompiler().ApplyOperation(__instance);
                 }
             } catch (Exception ex) {
                 Logger.LogWarning($"Could not extend terrain paint past {pos} into neighboring zones: {ex}");
